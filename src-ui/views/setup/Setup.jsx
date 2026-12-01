@@ -6,7 +6,7 @@ import { TitleBar } from "../common/TitleBar.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
-import { controls as c } from "../common/controls.jsx";
+import { ErrorBox, controls as c } from "../common/controls.jsx";
 import s from "./Setup.module.css";
 
 export const Setup = () => {
@@ -41,7 +41,7 @@ export const Setup = () => {
                     <h1 className={s.h1}>{titles[step][0]}</h1>
                     <p className={s.desc}>{titles[step][1]}</p>
                 </div>
-                {error && <div className={c.error} role="alert">{error}</div>}
+                <ErrorBox message={error} />
             </div>
             <div className={s.body}>
                 {step === 0 && <ConnectionForm />}

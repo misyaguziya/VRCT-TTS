@@ -4,7 +4,8 @@ import { useAtom, useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { appStateAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
 import { SpeechStateChip } from "../common/EngineChip.jsx";
-import { Row, controls as c } from "../common/controls.jsx";
+import { ErrorBox, Row, controls as c } from "../common/controls.jsx";
+import { localizeError } from "../../texts.js";
 import s from "./Settings.module.css";
 
 // speech.rs の ZIP / QWEN / IRODORI と同じ値 (表示用)
@@ -38,9 +39,14 @@ export const LocalTts = () => {
                 <button type="button" className={c.ghost} onClick={() => run("reload_speech")}>{T.reload_engine}</button>
             </div>
             <p className={c.muted}>{T.speech_desc}</p>
+            <p className={c.muted}>{T.speech_fallback_note}</p>
             <p className={c.muted}>{T.gpu}: {speech.gpu ?? T.gpu_none}</p>
-            {unavailable?.message && <div className={c.error}>{T.speech_state.unavailable}: {unavailable.message}</div>}
-            {error && <div className={c.error} role="alert">{error}</div>}
+            {unavailable?.message && (
+                <div className={c.error} title={unavailable.message}>
+                    {T.speech_state.unavailable}: {localizeError(unavailable.message, T)}
+                </div>
+            )}
+            <ErrorBox message={error} />
             {SPEECH_MODELS.map((m) => (
                 <SpeechModel key={m.id} model={m} engine={speechEngine({ speech }, m.id)} runtimeInstalled={speech.runtimeInstalled} run={run} />
             ))}
@@ -67,7 +73,11 @@ const SpeechModel = ({ model, engine, runtimeInstalled, run }) => {
             <p className={c.muted}>{T.model_meta(gb, model.vram, model.license)}</p>
             {model.ethics && <p className={c.warning}>{T.irodori_ethics}</p>}
             {(st === "loading" || st === "warming") && <p className={c.muted}>{T.speech_preparing}</p>}
-            {st === "error" && engine.message && <div className={c.error}>{engine.message}</div>}
+            {st === "error" && <ErrorBox message={engine.message} alert={false} />}
+            {/* 準備OK でも参照声の読み込み失敗などの警告が入ることがある */}
+            {!["error", "unavailable"].includes(st) && engine.message && (
+                <p className={c.warning} title={engine.message}>{localizeError(engine.message, T)}</p>
+            )}
             {downloading && progress && (
                 <div className={s.progress}>
                     <progress max={progress.total} value={progress.done} aria-label={progress.file} />
@@ -163,7 +173,7 @@ export const RefVoices = () => {
                     <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                     {T.ref_consent}
                 </label>
-                {error && <div className={c.error} role="alert">{error}</div>}
+                <ErrorBox message={error} />
                 <div className={c.actions}>
                     <button type="submit" className={c.primary} disabled={busy || !consent || !file || !name.trim()}>{T.ref_add}</button>
                 </div>

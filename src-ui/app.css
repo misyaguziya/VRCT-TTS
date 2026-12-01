@@ -17,9 +17,16 @@ button {
     cursor: pointer;
 }
 
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, pre:focus-visible {
+/* キーボード操作の現在地を必ず見せる */
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
     outline: 2px solid var(--primary_300_color);
     outline-offset: 1px;
+}
+
+/* ネイティブのファイル選択は固有の幅を持つので、狭い画面ではみ出さないように */
+input[type="file"] {
+    min-width: 0;
+    max-width: 100%;
 }
 
 input::placeholder {

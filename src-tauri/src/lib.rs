@@ -194,18 +194,20 @@ impl AppState {
             (evicted, queued)
         };
         // 溢れて捨てた未完了項目は再生もしない
-        if let Some(old) = evicted.filter(|i| !i.status.is_terminal())
-            && let Some(c) = lock(&self.cancels).remove(&old.id)
-        {
-            c.store(true, Ordering::Relaxed);
+        if let Some(old) = evicted.filter(|i| !i.status.is_terminal()) {
+            if let Some(c) = lock(&self.cancels).remove(&old.id) {
+                c.store(true, Ordering::Relaxed);
+            }
+            self.speech.cancel(old.id);
         }
         let _ = self.app.emit("log", item);
         if queued.len() > MAX_QUEUED {
             self.cancel(queued[..queued.len() - MAX_QUEUED].to_vec());
         }
 
-        // 日本語はルートの声、日本語以外は Qwen (導入済みで準備できていれば) か Google (speech::choose)
-        let Some(speaker) = speech::choose(&route.voice, lang, |m, own| self.speech.usable(m, own)) else {
+        // 日本語はルートの声、日本語以外は Qwen (導入済みで準備できていれば) か Google (speech::choose)。
+        // 読み込んでいない speech のモデルはここで読み込みを始め、準備できるまでは Google で読む
+        let Some(speaker) = speech::choose(&route.voice, lang, |m| self.speech.usable(m)) else {
             return self.set_status(id, Status::Error, Some(format!("unsupported language: {lang}")));
         };
         // 削除した参照声 (読み込み済みのモデルには残っているので、ここで止める)
@@ -405,7 +407,7 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), String> {
             Some(r) => *r = route,
             None => c.routes.push(route),
         })?;
-        st.speech.sync(&lock(&st.config).routes);
+        st.speech.sync();
         Ok(())
     })
     .await
@@ -415,13 +417,13 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), String> {
 async fn delete_route(app: AppHandle, id: String) -> Result<(), String> {
     blocking(app, move |st| {
         st.save_config(|c| c.routes.retain(|r| r.id != id))?;
-        st.speech.sync(&lock(&st.config).routes);
+        st.speech.sync();
         Ok(())
     })
     .await
 }
 
-/// speech.dll・LICENSE が無ければそれも DL し、指定モデルを DL する。終わったら (失敗しても) 導入状態を調べ直す
+/// speech.dll が無ければそれも DL し (LICENSE 本文は内蔵のものを書き出す)、指定モデルを DL する。終わったら (失敗しても) 導入状態を調べ直す
 #[tauri::command]
 async fn download_speech_model(app: AppHandle, model: speech::Model) -> Result<(), String> {
     let st = app.state::<AppState>();
@@ -434,12 +436,17 @@ async fn download_speech_model(app: AppHandle, model: speech::Model) -> Result<(
     st.speech.set_downloading(model, false);
     st.speech.downloading.store(false, Ordering::SeqCst);
     blocking(app.clone(), |st| {
-        let routes = lock(&st.config).routes.clone();
-        st.speech.refresh(&routes);
+        st.speech.refresh();
         Ok(())
     })
     .await?;
     r
+}
+
+/// ローカル TTS で使うソフトウェア・モデルのライセンス (speech.cpp と ggml は本文つき)
+#[tauri::command]
+fn get_speech_licenses() -> &'static [speech::License] {
+    &speech::LICENSES
 }
 
 #[tauri::command]
@@ -449,10 +456,7 @@ fn cancel_speech_download(st: State<'_, AppState>) {
 
 #[tauri::command]
 async fn delete_speech_model(app: AppHandle, model: speech::Model) -> Result<(), String> {
-    blocking(app, move |st| {
-        let routes = lock(&st.config).routes.clone();
-        st.speech.delete_model(model, &routes).map_err(|e| format!("{e:#}"))
-    })
+    blocking(app, move |st| st.speech.delete_model(model).map_err(|e| format!("{e:#}")))
     .await
 }
 
@@ -460,8 +464,7 @@ async fn delete_speech_model(app: AppHandle, model: speech::Model) -> Result<(),
 #[tauri::command]
 async fn reload_speech(app: AppHandle) -> Result<(), String> {
     blocking(app, |st| {
-        let routes = lock(&st.config).routes.clone();
-        st.speech.reload(&routes);
+        st.speech.reload();
         Ok(())
     })
     .await
@@ -479,6 +482,10 @@ async fn add_reference_voice(app: AppHandle, request: tauri::ipc::Request<'_>) -
     let tauri::ipc::InvokeBody::Raw(wav) = request.body() else {
         return Err("expected WAV bytes".into());
     };
+    // 複製する前に大きさだけ見る (中身の検証は voices::add)
+    if wav.len() > voices::MAX_BYTES {
+        return Err(format!("the file is larger than {} MB", voices::MAX_BYTES / 1024 / 1024));
+    }
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let name = voices::percent_decode(&header("x-name")).ok_or("bad name")?;
     let consent = header("x-consent") == "1";
@@ -670,11 +677,7 @@ pub fn run() {
             tts::spawn(handle.clone(), tts::vv_dir(&data_dir), tts_rx, voice_models);
             app.state::<AppState>().reconnect();
             // speech.dll の読み込み・手で置いた gguf の SHA-256 確認に数秒かかるのでバックグラウンドで
-            std::thread::spawn(move || {
-                let st = handle.state::<AppState>();
-                let routes = lock(&st.config).routes.clone();
-                st.speech.refresh(&routes);
-            });
+            std::thread::spawn(move || handle.state::<AppState>().speech.startup());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -699,6 +702,7 @@ pub fn run() {
             save_dict_word,
             delete_dict_word,
             download_speech_model,
+            get_speech_licenses,
             cancel_speech_download,
             delete_speech_model,
             reload_speech,

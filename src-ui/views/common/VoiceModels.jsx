@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { appStateAtom, progressAtom, useT, voiceModelsAtom } from "../../store.js";
-import { controls as c } from "./controls.jsx";
+import { ErrorBox, controls as c } from "./controls.jsx";
 import s from "./VoiceModels.module.css";
 
 // onnxruntime 4.65MB + open_jtalk 辞書 23.6MB (models.rs の ORT / DICT)
@@ -95,7 +95,7 @@ export const VoiceModels = ({ onDone, initial = [], downloadLabel }) => {
                     </div>
                 )}
                 {engine.state === "loading" && <p className={c.muted}>{T.loading_engine}</p>}
-                {error && <div className={c.error} role="alert">{error}</div>}
+                <ErrorBox message={error} />
                 <div className={s.actions}>
                     {picked.length === 0 && nothingInstalled && <span className={s.meta}>{T.nothing_selected}</span>}
                     <button type="button" className={c.primary} disabled={!canDownload} onClick={download}>

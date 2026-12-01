@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
+import { localizeError } from "../../texts.js";
 import c from "./controls.module.css";
 
 export { c as controls };
@@ -17,6 +18,20 @@ export const Row = ({ label, children, wide }) => {
     );
 };
 
+/** Rust のエラー文を表示言語で出す (原文は title に残す) */
+export const ErrorBox = ({ message, alert = true }) => {
+    const T = useT();
+    return message ? (
+        <div className={c.error} role={alert ? "alert" : undefined} title={message}>{localizeError(message, T)}</div>
+    ) : null;
+};
+
+/** オン/オフのトグルスイッチ (見た目だけ変えたチェックボックス) */
+export const Switch = ({ checked, onChange, label }) => (
+    <input type="checkbox" role="switch" className={c.switch} checked={checked} aria-label={label}
+        onChange={(e) => onChange(e.target.checked)} />
+);
+
 /** 試聴の定型文 (VOICEVOX / Irodori は日本語だけを読むので表示言語によらず日本語) */
 const PREVIEW_TEXT = "こんにちは。この声で読み上げます。";
 
@@ -31,18 +46,35 @@ const installed = (state, model) => !["notInstalled", "downloading"].includes(sp
 /** select の値: "google" / VOICEVOX のスタイル id / "speech:<model>:<voice>" */
 const voiceValue = (v) => (v.engine === "google" ? "google" : v.engine === "speech" ? `speech:${v.model}:${v.voice}` : String(v.styleId));
 
-/** 選べる声: [value, 表示名, グループ名]。ローカル TTS は導入済みのモデルだけ */
+/**
+ * 選べる声: [value, 選択肢の表示名, グループ名, 短い名前 (ヒント・サマリ用)]。
+ * グループは VOICEVOX (キャラごと) → ローカル TTS (Irodori・Qwen3、導入済みのモデルだけ) → Google の順。
+ */
 const voiceOptions = (models, state, refVoices, T) => [
-    ...installedCharacters(models).flatMap((ch) => ch.styles.map((s) => [String(s.id), `${ch.name} · ${s.name}`, ch.name])),
+    ...installedCharacters(models).flatMap((ch) =>
+        ch.styles.map((s) => [String(s.id), `${ch.name} · ${s.name}`, T.voice_group_voicevox(ch.name), `${ch.name} · ${s.name}`])),
     ...(installed(state, "irodori-mf")
         ? [["speech:irodori-mf:none", T.irodori_auto], ...refVoices.map((v) => [`speech:irodori-mf:${v.id}`, v.name])]
-            .map(([v, name]) => [v, `Irodori · ${name}`, T.voice_group_irodori])
+            .map(([v, name]) => [v, name, T.voice_group_irodori, `Irodori · ${name}`])
         : []),
     ...(installed(state, "qwen3-0.6b")
-        ? (state.speech.qwenSpeakers ?? []).map((n) => [`speech:qwen3-0.6b:${n}`, `Qwen3 · ${n} (${QWEN_LANG[n] ?? "?"})`, T.voice_group_qwen])
+        ? (state.speech.qwenSpeakers ?? []).map((n) =>
+            [`speech:qwen3-0.6b:${n}`, `${n} (${QWEN_LANG[n] ?? "?"})`, T.voice_group_qwen, `Qwen3 · ${n}`])
         : []),
-    ["google", T.voice_google, ""],
+    ["google", T.voice_google, T.voice_group_google, "Google"],
 ];
+
+/** ルートの声の短い名前 (メインのサマリ用)。選べない声なら T.no_voice */
+export const useVoiceLabel = (route, models) => {
+    const T = useT();
+    const state = useAtomValue(appStateAtom);
+    const refVoices = useAtomValue(refVoicesAtom);
+    const value = voiceValue(route.voice);
+    return voiceOptions(models, state, refVoices, T).find(([v]) => v === value)?.[3] ?? T.no_voice;
+};
+
+/** ローカル TTS のモデルが1つでも導入済みか */
+export const hasLocalTts = (state) => installed(state, "irodori-mf") || installed(state, "qwen3-0.6b");
 
 /** インストール済みの声をキャラ・モデルごとの optgroup で + Google (全言語)。右に試聴ボタン */
 export const VoiceSelect = ({ id, route, models, onSave }) => {
@@ -68,10 +100,11 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
         <>
             <select id={id} className={c.field} value={value} onChange={(e) => change(e.target.value)}>
                 {!known && <option value={value}>{T.no_voice}</option>}
-                {groups.map((g) => {
-                    const opts = options.filter(([, , og]) => og === g).map(([v, name]) => <option key={v} value={v}>{name}</option>);
-                    return g ? <optgroup key={g} label={g}>{opts}</optgroup> : opts;
-                })}
+                {groups.map((g) => (
+                    <optgroup key={g} label={g}>
+                        {options.filter(([, , og]) => og === g).map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+                    </optgroup>
+                ))}
             </select>
             <button type="button" className={c.ghost} title={T.preview_title} disabled={!known}
                 onClick={() => call("speak", { text: PREVIEW_TEXT, routeId: route.id, preview: true })}>
@@ -88,7 +121,7 @@ export const VoiceHint = ({ route, models, wide }) => {
     const refVoices = useAtomValue(refVoicesAtom);
     const v = route.voice;
     const option = voiceOptions(models, state, refVoices, T).find(([value]) => value === voiceValue(v));
-    const name = v.engine === "voicevox" ? voiceCharacter(route, models)?.name : option?.[1];
+    const name = v.engine === "voicevox" ? voiceCharacter(route, models)?.name : option?.[3];
     const qwenUsable = ["idle", "loading", "warming", "ready"].includes(speechEngine(state, "qwen3-0.6b").state);
     const other = qwenUsable ? T.voice_hint_qwen : "Google";
     const text = v.engine === "google" ? T.voice_hint_google : name ? T.voice_hint(name, other) : "";

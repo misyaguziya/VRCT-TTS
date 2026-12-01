@@ -210,7 +210,7 @@ fn run_job(st: &AppState, synth: Result<&Synthesizer<OpenJtalk>, &anyhow::Error>
             }
             // ponytail: Google は速さ (speed) を反映しない (translate_tts は通常/低速の2択のみ)
             Speaker::Google(lang) => crate::google::fetch(s, lang)?,
-            // ponytail: 合成中は tts スレッドも待つ (初回ロード中なら最大1分ほど VOICEVOX / Google も待つ)
+            // ponytail: 合成中は tts スレッドも待つ (ready のモデルにしか回さないので1文の合成時間だけ。上限 speech::SYNTH_TIMEOUT)
             Speaker::Speech(v) => match st.speech.synth(v, s, job.speed, job.log_id, &job.cancel)? {
                 Some(r) => r,
                 None => return Ok(()), // skip / stop_all で取り消された

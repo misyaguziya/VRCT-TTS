@@ -1,13 +1,16 @@
-import { useState } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useId, useState } from "react";
+import { useAtomValue } from "jotai";
 import {
-    appStateAtom, errorAtom, routeName, useCall, useDeleteRoute, useDevices, useSaveRoute, useT, viewAtom, voiceModelsAtom,
+    appStateAtom, errorAtom, routeName, useCall, useDeleteRoute, useDevices, useOpenSettings, useSaveRoute, useT, voiceModelsAtom,
 } from "../../store.js";
+import { localizeError } from "../../texts.js";
 import { TitleBar } from "../common/TitleBar.jsx";
 import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
 import { hasMonitor } from "../common/OutputsForm.jsx";
-import { DeviceSelect, Row, Segmented, VoiceHint, VoiceSelect, controls as c, setOutput } from "../common/controls.jsx";
+import {
+    DeviceSelect, ErrorBox, Row, Segmented, Switch, VoiceHint, VoiceSelect, controls as c, setOutput, useVoiceLabel,
+} from "../common/controls.jsx";
 import s from "./Main.module.css";
 
 const MSG_TYPES = ["SENT", "RECEIVED", "CHAT"];
@@ -17,29 +20,35 @@ const BUILTIN_ROUTES = ["voice_changer", "reader"];
 export const Main = () => {
     const T = useT();
     const state = useAtomValue(appStateAtom);
-    const setView = useSetAtom(viewAtom);
+    const openSettings = useOpenSettings();
     const error = useAtomValue(errorAtom);
     const devices = useDevices();
+    // 展開して編集できるルートは同時に1つ (残りは1行のサマリ)
+    const [expanded, setExpanded] = useState(null);
     return (
         <div className={s.page}>
             <TitleBar />
             <header className={s.header}>
-                <ConnDot connection={state.connection} />
+                <ConnDot connection={state.connection} onOpenSettings={() => openSettings("connection")} />
                 <div className={s.header_right}>
-                    <EngineChip engine={state.engine} />
-                    <SpeechChip speech={state.speech} />
-                    <button type="button" className={c.ghost} onClick={() => setView("settings")} aria-label={T.open_settings}>
+                    <EngineChip engine={state.engine} short onClick={() => openSettings("voices")} />
+                    <SpeechChip speech={state.speech} onClick={() => openSettings("voices")} />
+                    <button type="button" className={c.ghost} onClick={() => openSettings("connection")} aria-label={T.open_settings}>
                         {T.settings}
                     </button>
                 </div>
             </header>
             <div className={s.routes}>
-                {state.routes.map((r) => <RouteCard key={r.id} route={r} devices={devices} />)}
+                {state.routes.length === 0 && <p className={s.empty}>{T.routes_empty}</p>}
+                {state.routes.map((r) => (
+                    <RouteCard key={r.id} route={r} devices={devices} expanded={expanded === r.id}
+                        onToggle={() => setExpanded((id) => (id === r.id ? null : r.id))} />
+                ))}
                 <AddRoute routes={state.routes} />
             </div>
             <LogList log={state.log} routes={state.routes} />
             <footer className={s.footer}>
-                {error && <div className={c.error} role="alert">{error}</div>}
+                <ErrorBox message={error} />
                 <SpeakBar routes={state.routes} />
                 <div className={s.credits}>{state.credits.join(" / ")}</div>
             </footer>
@@ -49,46 +58,62 @@ export const Main = () => {
 
 const describe = (route, T) => T.route_desc(route.types.map((t) => T.msg_types[t] ?? t).join(T.msg_type_sep), route.types.join(", "));
 
-const RouteCard = ({ route, devices }) => {
+/** 既定は1行のサマリ (名前・種別・声・出力先・オン/オフ)。押すと展開して編集する */
+const RouteCard = ({ route, devices, expanded, onToggle }) => {
     const T = useT();
     const models = useAtomValue(voiceModelsAtom);
     const save = useSaveRoute();
     const remove = useDeleteRoute();
     const name = routeName(route, T);
+    const voice = useVoiceLabel(route, models);
+    const panelId = useId();
+    const main = route.outputs[0];
+    const output = main ? devices.find((d) => d.id === main)?.name ?? main : T.route_output_default;
     return (
         <section className={route.enabled ? s.card_on : s.card} aria-label={name}>
-            <div className={c.head}>
-                <div className={s.card_title}>
-                    <h2 className={s.route_name}>{name}</h2>
-                    <span className={c.muted}>{describe(route, T)}</span>
-                </div>
-                <div className={c.actions}>
-                    {!BUILTIN_ROUTES.includes(route.id) && (
-                        <button type="button" className={c.ghost} aria-label={T.delete_route(name)} onClick={() => remove(route.id)}>
-                            {T.delete}
-                        </button>
+            <div className={s.summary_row}>
+                <h2 className={s.summary_heading}>
+                    <button type="button" className={s.summary} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                        onClick={onToggle} title={expanded ? undefined : T.route_expand_hint}>
+                        <span className={expanded ? s.chevron_open : s.chevron} aria-hidden="true">▸</span>
+                        <span className={s.summary_main}>
+                            <span className={s.summary_title}>
+                                <span className={s.route_name}>{name}</span>
+                                {route.types.map((t) => <span key={t} className={`${s.chip} ${s[`chip_${t}`]}`}>{T.log_chip[t]}</span>)}
+                            </span>
+                            <span className={s.summary_sub}>{voice} → {output}</span>
+                        </span>
+                    </button>
+                </h2>
+                <Switch checked={route.enabled} label={name} onChange={(enabled) => save({ ...route, enabled })} />
+            </div>
+            {expanded && (
+                <div id={panelId} className={s.panel}>
+                    <div className={c.head}>
+                        <span className={c.muted}>{describe(route, T)}</span>
+                        {!BUILTIN_ROUTES.includes(route.id) && (
+                            <button type="button" className={c.ghost} aria-label={T.delete_route(name)} onClick={() => remove(route.id)}>
+                                {T.delete}
+                            </button>
+                        )}
+                    </div>
+                    <Row label={T.voice}>{(id) => <VoiceSelect id={id} route={route} models={models} onSave={save} />}</Row>
+                    <VoiceHint route={route} models={models} />
+                    <div className={c.row}>
+                        <span className={c.label}>{T.text_kind}</span>
+                        <Segmented label={T.text_kind} value={route.text} onChange={(text) => save({ ...route, text })}
+                            options={[["source", T.text_source], ["translation", T.text_translation]]} />
+                    </div>
+                    <Row label={T.output}>{(id) => (
+                        <DeviceSelect id={id} value={route.outputs[0] ?? ""} devices={devices} onChange={(v) => save(setOutput(route, 0, v))} />
+                    )}</Row>
+                    {hasMonitor(route) && (
+                        <Row label={T.monitor}>{(id) => (
+                            <DeviceSelect id={id} value={route.outputs[1] ?? null} devices={devices} none={T.monitor_none}
+                                onChange={(v) => save(setOutput(route, 1, v))} />
+                        )}</Row>
                     )}
-                    <label className={c.check}>
-                        <input type="checkbox" checked={route.enabled} onChange={(e) => save({ ...route, enabled: e.target.checked })} />
-                        {T.route_on}
-                    </label>
                 </div>
-            </div>
-            <Row label={T.voice}>{(id) => <VoiceSelect id={id} route={route} models={models} onSave={save} />}</Row>
-            <VoiceHint route={route} models={models} />
-            <div className={c.row}>
-                <span className={c.label}>{T.text_kind}</span>
-                <Segmented label={T.text_kind} value={route.text} onChange={(text) => save({ ...route, text })}
-                    options={[["source", T.text_source], ["translation", T.text_translation]]} />
-            </div>
-            <Row label={T.output}>{(id) => (
-                <DeviceSelect id={id} value={route.outputs[0] ?? ""} devices={devices} onChange={(v) => save(setOutput(route, 0, v))} />
-            )}</Row>
-            {hasMonitor(route) && (
-                <Row label={T.monitor}>{(id) => (
-                    <DeviceSelect id={id} value={route.outputs[1] ?? null} devices={devices} none={T.monitor_none}
-                        onChange={(v) => save(setOutput(route, 1, v))} />
-                )}</Row>
             )}
         </section>
     );
@@ -127,7 +152,7 @@ const AddRoute = ({ routes }) => {
         close();
     };
     return (
-        <form className={s.card} onSubmit={create} aria-label={T.add_route}>
+        <form className={s.card_form} onSubmit={create} aria-label={T.add_route}>
             <Row label={T.route_name}>{(id) => (
                 <input id={id} className={c.input} value={name} placeholder={T.new_route} autoFocus
                     onChange={(e) => setName(e.target.value)} />
@@ -149,6 +174,17 @@ const AddRoute = ({ routes }) => {
     );
 };
 
+/**
+ * ログの種別チップ。LogItem に発話の種別が無いので、ルートの types が1つならそれ、複数ならルート名で出す。
+ * ponytail: 推定。複数 types のルートでも種別を出したくなったら Rust の LogItem に msgType を足す。
+ */
+const logChip = (routeId, routes, T) => {
+    const r = routes.find((x) => x.id === routeId);
+    if (!r) return { text: T.log_deleted_route, cls: s.chip_other };
+    const type = r.types.length === 1 ? r.types[0] : undefined;
+    return type ? { text: T.log_chip[type], cls: s[`chip_${type}`] } : { text: routeName(r, T), cls: s.chip_other };
+};
+
 /** 未完了 (待機・合成中・再生中) を古い順に上へ、終わったものを新しい順に下へ */
 const LogList = ({ log, routes }) => {
     const T = useT();
@@ -156,11 +192,6 @@ const LogList = ({ log, routes }) => {
     const active = log.filter((i) => ["queued", "synthesizing", "playing"].includes(i.status));
     const finished = log.filter((i) => !active.includes(i)).reverse().slice(0, 50);
     const pending = active.filter((i) => i.status !== "playing").length;
-    const chip = (routeId) => {
-        const r = routes.find((x) => x.id === routeId);
-        const type = r?.types[0];
-        return { text: T.log_chip[type] ?? (r ? routeName(r, T) : routeId), cls: s[`chip_${type}`] ?? s.chip_other };
-    };
     return (
         <section className={s.log_wrap} aria-label={T.log_title}>
             <div className={c.head}>
@@ -168,16 +199,18 @@ const LogList = ({ log, routes }) => {
                 <span className={s.small}>{T.log_pending(pending)}</span>
             </div>
             <ul className={s.log} aria-live="polite">
-                {log.length === 0 && <li className={s.small}>{T.log_empty}</li>}
+                {log.length === 0 && <li className={s.log_empty}>{T.log_empty}</li>}
                 {[...active, ...finished].map((i) => {
-                    const ch = chip(i.routeId);
+                    const ch = logChip(i.routeId, routes, T);
                     return (
                         <li key={i.id} className={i.status === "playing" ? s.item_playing : s.item}>
                             <span className={`${s.chip} ${ch.cls}`}>{ch.text}</span>
-                            <span className={active.includes(i) ? s.item_text : s.item_text_done}>{i.text}</span>
-                            <span className={i.status === "error" ? s.status_error : s.status} title={i.error}>
-                                {T.status[i.status]}{i.error && `: ${i.error}`}
+                            <span className={s.item_body}>
+                                <span className={active.includes(i) ? s.item_text : s.item_text_done}>{i.text}</span>
+                                {i.error && <span className={s.item_error} title={i.error}>{localizeError(i.error, T)}</span>}
                             </span>
+                            {i.status === "playing" && <span className={s.level} aria-hidden="true"><i /><i /><i /></span>}
+                            <span className={i.status === "error" ? s.status_error : s.status}>{T.status[i.status]}</span>
                             {i.status === "playing" && (
                                 <button type="button" className={s.skip} onClick={() => call("skip")}>{T.skip}</button>
                             )}

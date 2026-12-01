@@ -94,7 +94,8 @@
 .footer_row {
     display: flex;
     justify-content: space-between;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.8rem;
     font-size: 1.2rem;
     color: var(--dark_500_color);
 }
@@ -115,7 +116,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.8rem;
 }
 
 .summary {

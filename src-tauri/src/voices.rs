@@ -26,7 +26,13 @@ pub fn wav_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.wav"))
 }
 
-/// 登録順 (id は作成時刻の16進なので名前順 = 登録順)。WAV の無いもの・壊れた json は飛ばす
+/// `add` が作る形 (`v` + 作成時刻の16進) か。id はパスに使うので、これ以外は受けない
+fn valid_id(id: &str) -> bool {
+    id.strip_prefix('v').is_some_and(|h| !h.is_empty() && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// 登録順 (id は作成時刻の16進なので名前順 = 登録順)。WAV の無いもの・壊れた json・
+/// id が不正なもの / ファイル名と違うもの (手で置いた json の id にパスを入れられないように) は飛ばす
 pub fn list(dir: &Path) -> Vec<RefVoice> {
     let mut out: Vec<RefVoice> = std::fs::read_dir(dir)
         .into_iter()
@@ -34,7 +40,10 @@ pub fn list(dir: &Path) -> Vec<RefVoice> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .filter_map(|p| serde_json::from_str::<RefVoice>(&std::fs::read_to_string(&p).ok()?).ok())
+        .filter_map(|p| {
+            let v = serde_json::from_str::<RefVoice>(&std::fs::read_to_string(&p).ok()?).ok()?;
+            (valid_id(&v.id) && p.file_stem()? == v.id.as_str()).then_some(v)
+        })
         .filter(|v| wav_path(dir, &v.id).is_file())
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -186,9 +195,29 @@ mod tests {
         assert_eq!(list(&dir), vec![a.clone(), b.clone()]);
         assert!(delete(&dir, "../config").is_err());
         delete(&dir, &a.id).unwrap();
-        assert_eq!(list(&dir), vec![b]);
+        assert_eq!(list(&dir), vec![b.clone()]);
         assert!(!wav_path(&dir, &a.id).exists());
+
+        // json の id がパスになっている・ファイル名と違うものは一覧に出さず、消させない
+        std::fs::write(dir.join("..").join("victim.wav"), &w).unwrap();
+        for (file, id) in [("vbad.json", "../victim"), ("v1.json", b.id.as_str()), ("vAB.json", "vAB")] {
+            let fake = RefVoice { id: id.into(), name: "x".into(), consent_at: 1 };
+            std::fs::write(dir.join(file), serde_json::to_string(&fake).unwrap()).unwrap();
+        }
+        std::fs::write(dir.join("vAB.wav"), &w).unwrap();
+        assert_eq!(list(&dir), vec![b]);
+        assert!(delete(&dir, "../victim").is_err());
+        assert!(dir.join("..").join("victim.wav").exists());
+        let _ = std::fs::remove_file(dir.join("..").join("victim.wav"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn checks_ids() {
+        assert!(valid_id("v19c2a3f4e5d"));
+        for bad in ["", "v", "V12", "v12G", "vAB", "../v1", "v1/..", "v1.json", "x12"] {
+            assert!(!valid_id(bad), "{bad}");
+        }
     }
 
     #[test]

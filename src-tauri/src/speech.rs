@@ -3,12 +3,14 @@
 //! speech.dll は libloading で実行時に読む (#[link] だと speech.dll / vulkan-1.dll が無い PC でアプリが起動しない)。
 //! モデルごとに専用ワーカースレッド1本 (1モデルは同時に1リクエスト)。ロード・合成・解放はすべてワーカーで行う。
 
+use std::collections::HashSet;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -58,38 +60,80 @@ const ZIP: Asset<'static> = Asset {
 };
 const DLL_SIZE: u64 = 45_548_032;
 const DLL_SHA256: &str = "d1be90b90047aab0d20d16917c823c2919b38e0f72e87397ac792f8710970225";
-/// zip に LICENSE が無いので tag の raw から取る (speech.cpp と、speech.dll に静的に入っている ggml)
-const LICENSES: [(&str, Asset<'static>); 2] = [
-    (
-        "LICENSE-speech.cpp.txt",
-        Asset {
-            url: "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/LICENSE",
-            size: 1067,
-            sha256: "688f8aca0abe167966d277ed00bd594a5a51b028a4fbc1516ff9de7ef05c521a",
-        },
-    ),
-    (
-        "LICENSE-ggml.txt",
-        Asset {
-            // speech.cpp v0.11.3 の submodule ggml が指すコミット
-            url: "https://raw.githubusercontent.com/nyosegawa/ggml/2e0321200c448d94b3528ff69e432125967a8430/LICENSE",
-            size: 1078,
-            sha256: "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-        },
-    ),
-];
-/// Apache-2.0
+/// HF のファイルは repo のコミットに固定 (main が差し替わっても SHA-256 で落ちるだけにならないように)。Apache-2.0
 const QWEN: Asset<'static> = Asset {
-    url: "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf",
+    url: "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/fd9df9364613a92a86b4137074bc281204823033/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf",
     size: 1_213_534_464,
     sha256: "f606ea3981aa42762b16db9a94826d2d560eb60f0b102001618f40d5a2f78cc6",
 };
 /// MIT + 倫理条件 (本人の同意のない声のクローン禁止など)
 const IRODORI: Asset<'static> = Asset {
-    url: "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/main/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf",
+    url: "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf",
     size: 1_207_133_984,
     sha256: "2d161b0bbcd74f906f6b07e03d031075f8ae916db1b8bd4daf16cb37b451086a",
 };
+
+/// speech.dll に入っているもの (zip に LICENSE が無いのでリポジトリの licenses/ に置いた) とモデル。
+/// 本文は DL 時に `<app_data>/speech/` にも書き出す
+#[derive(Serialize)]
+pub struct License {
+    name: &'static str,
+    license: &'static str,
+    url: &'static str,
+    /// ライセンス本文 (リポジトリに置いたもの)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<&'static str>,
+    /// DL 時に本文を書き出すファイル名
+    #[serde(skip)]
+    file: Option<&'static str>,
+}
+
+pub const LICENSES: [License; 6] = [
+    License {
+        name: "speech.cpp v0.11.3 (© 2026 Sakasegawa)",
+        license: "MIT",
+        url: "https://github.com/nyosegawa/speech.cpp/blob/v0.11.3/LICENSE",
+        text: Some(include_str!("../licenses/LICENSE-speech.cpp.txt")),
+        file: Some("LICENSE-speech.cpp.txt"),
+    },
+    License {
+        // speech.cpp v0.11.3 の submodule が指す fork のコミット
+        name: "ggml (© 2023-2026 The ggml authors; nyosegawa/ggml@2e03212)",
+        license: "MIT",
+        url: "https://github.com/nyosegawa/ggml/blob/2e0321200c448d94b3528ff69e432125967a8430/LICENSE",
+        text: Some(include_str!("../licenses/LICENSE-ggml.txt")),
+        file: Some("LICENSE-ggml.txt"),
+    },
+    License {
+        name: "Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        license: "Apache-2.0",
+        url: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        text: None,
+        file: None,
+    },
+    License {
+        name: "Irodori-TTS v4.1 Small MF",
+        license: "MIT + ethical restrictions",
+        url: "https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-MF",
+        text: None,
+        file: None,
+    },
+    License {
+        // Irodori の gguf に入っている音声コーデック
+        name: "Semantic-DACVAE-Japanese-32dim",
+        license: "MIT",
+        url: "https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim",
+        text: None,
+        file: None,
+    },
+    License {
+        name: "DACVAE (base of Semantic-DACVAE-Japanese)",
+        license: "Apache-2.0",
+        url: "https://github.com/facebookresearch/dacvae",
+        text: None,
+        file: None,
+    },
+];
 
 /// Qwen3-TTS 0.6B のプリセット話者
 pub const QWEN_SPEAKERS: [&str; 9] = ["aiden", "dylan", "eric", "ono_anna", "ryan", "serena", "sohee", "uncle_fu", "vivian"];
@@ -133,12 +177,12 @@ pub struct SpeechVoice {
     pub instructions: String,
 }
 
-/// 声の決定。`lang` は VRCT の言語名 (空 = 日本語)。`usable(model, own)` はそのモデルで今読めるか
-/// (`own` = ルートの声がそのモデル: ロード中ならワーカーのキューで待たせてよい)。None = 対応言語が無い。
+/// 声の決定。`lang` は VRCT の言語名 (空 = 日本語)。`usable(model)` はそのモデルで今読めるか (ready のときだけ true。
+/// ロード中は待たせない: 待つと tts スレッドごと止まる)。そのモデルを使いたいときだけ呼ぶ。None = 対応言語が無い。
 /// - 声が Google → 全言語 Google
 /// - 日本語 → ルートの声 (VOICEVOX / Irodori / Qwen)。speech のモデルが使えなければ Google
 /// - 日本語以外 → Qwen が使え、対応言語なら Qwen (話者はルートで指定したもの、無ければ言語の既定)、それ以外は Google
-pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model, bool) -> bool) -> Option<Speaker> {
+pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model) -> bool) -> Option<Speaker> {
     let lang = if lang.is_empty() { "Japanese" } else { lang };
     let google = || crate::google::lang_code(lang).map(Speaker::Google);
     let own = match voice {
@@ -150,7 +194,7 @@ pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model, bool) -> bool) -
     if lang == "Japanese"
         && let Some((model, voice, instructions)) = own
     {
-        if !usable(model, true) {
+        if !usable(model) {
             return google();
         }
         return Some(Speaker::Speech(SpeechVoice {
@@ -162,7 +206,7 @@ pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model, bool) -> bool) -
     }
     let own_qwen = own.and_then(|(m, v, _)| (m == Model::Qwen).then_some(v));
     match qwen_lang(lang) {
-        Some(code) if usable(Model::Qwen, own_qwen.is_some()) => Some(Speaker::Speech(SpeechVoice {
+        Some(code) if usable(Model::Qwen) => Some(Speaker::Speech(SpeechVoice {
             model: Model::Qwen,
             voice: own_qwen.cloned().unwrap_or_else(|| default_speaker(code).to_owned()),
             lang: code,
@@ -172,22 +216,23 @@ pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model, bool) -> bool) -
     }
 }
 
-/// 有効なルートが使うモデル。Google 以外の声のルートは日本語以外を Qwen で読むので、Qwen も要る。
-/// ponytail: 自分の発話 (日本語のみ) のルートでも Qwen を読み込む。VRAM が気になるなら言語の実績で絞る。
+/// 常に読み込んでおくモデル = 有効なルートが声として選んでいるもの。
+/// 日本語以外の自動切り替え (VOICEVOX / Irodori のルートの Qwen) は初めて使うときに読み込み (`Speech::usable`)、アイドルで解放する
 pub fn needed(routes: &[Route]) -> [bool; 2] {
     let mut need = [false; 2];
     for r in routes.iter().filter(|r| r.enabled) {
-        match &r.voice {
-            Voice::Google => {}
-            Voice::Voicevox { .. } => need[Model::Qwen.idx()] = true,
-            Voice::Speech { model, .. } => {
-                need[model.idx()] = true;
-                need[Model::Qwen.idx()] = true;
-            }
+        if let Voice::Speech { model, .. } = &r.voice {
+            need[model.idx()] = true;
         }
     }
     need
 }
+
+/// 選んでいるルートが無いモデルは、最後に使ってからこれだけ経ったら解放する
+/// (ルートのオン/オフを往復しても解放→再 warm-up しない)
+const IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
+/// 1文の合成を待つ上限 (Qwen の max_seconds 30 秒 × RTF ~1.3 + GPU 競合の余裕)。超えたら Vulkan のハングとみて項目を error にする
+const SYNTH_TIMEOUT: Duration = Duration::from_secs(90);
 
 // ---- FFI (speech.h より必要な分だけ) ----
 
@@ -237,7 +282,6 @@ api! {
     speech_load_params_new: fn(*mut P) -> Status;
     speech_load_params_free: fn(P);
     speech_load_params_set_device: fn(P, *const c_char) -> Status;
-    speech_load_params_set_warmup: fn(P, c_int) -> Status;
     speech_model_load: fn(*const c_char, P, *mut P) -> Status;
     speech_model_free: fn(P);
     speech_model_get_info: fn(P, *mut P) -> Status;
@@ -365,6 +409,9 @@ struct Slot {
     downloading: AtomicBool,
     /// Load を送った (Unload を送るまで)
     wanted: AtomicBool,
+    /// 有効なルートが選んでいる (`needed`)。外れたらそこからアイドルの計測を始める
+    pinned: AtomicBool,
+    last_used: Mutex<Instant>,
     /// ワーカーの状態 (導入済みで lib が使えるときに表に出る)
     state: Mutex<(SpeechState, Option<String>)>,
     running: Mutex<Option<Running>>,
@@ -378,6 +425,8 @@ pub struct Speech {
     lib: Mutex<Result<Arc<Api>, String>>,
     gpu: Mutex<Option<String>>,
     slots: [Slot; 2],
+    /// config の読み出しから Load/Unload の送信までを1つずつ (古いルートで後から上書きしない)
+    sync_lock: Mutex<()>,
     pub downloading: AtomicBool,
     pub cancel_download: AtomicBool,
 }
@@ -396,16 +445,32 @@ impl Speech {
                 installed: AtomicBool::new(false),
                 downloading: AtomicBool::new(false),
                 wanted: AtomicBool::new(false),
+                pinned: AtomicBool::new(false),
+                last_used: Mutex::new(Instant::now()),
                 state: Mutex::new((SpeechState::Idle, None)),
                 running: Mutex::default(),
             }
         });
+        // アイドルになったモデルの解放
+        let timer = app.clone();
+        std::thread::Builder::new()
+            .name("speech idle".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_secs(60));
+                    if let Some(st) = timer.try_state::<AppState>() {
+                        st.speech.sync();
+                    }
+                }
+            })
+            .expect("spawn speech idle thread");
         Speech {
             app,
             dir: data_dir.join("speech"),
             lib: Mutex::new(Err("not installed".into())),
             gpu: Mutex::default(),
             slots,
+            sync_lock: Mutex::default(),
             downloading: AtomicBool::new(false),
             cancel_download: AtomicBool::new(false),
         }
@@ -458,25 +523,33 @@ impl Speech {
         self.emit();
     }
 
-    /// `own` = ルートの声がこのモデル (ロード中ならキューで待たせる)
-    pub fn usable(&self, m: Model, own: bool) -> bool {
-        match self.engine(m).state {
-            SpeechState::Ready => true,
-            SpeechState::Loading | SpeechState::Warming => own,
-            _ => false,
+    /// このモデルで読みたい: 使った時刻を記録し、読み込んでいなければ読み込みを始める。
+    /// 今 ready か (ロード中は false: その発話は Google で読み、ready になってからの発話をこのモデルで読む)
+    pub fn usable(&self, m: Model) -> bool {
+        // sync (アイドルの解放) と同時に走らないように: 使った直後に Unload されないよう時刻の記録も中で
+        let _g = lock(&self.sync_lock);
+        let s = &self.slots[m.idx()];
+        *lock(&s.last_used) = Instant::now();
+        let api = lock(&self.lib).as_ref().ok().cloned();
+        if let Some(api) = api.filter(|_| s.installed.load(Ordering::SeqCst))
+            && !s.wanted.swap(true, Ordering::SeqCst)
+        {
+            self.set_state(m, SpeechState::Loading, None);
+            let _ = s.tx.send(Cmd::Load(api));
         }
+        ready(self.engine(m).state)
     }
 
-    /// 導入状態を調べ直し (中途ファイルの掃除・SHA-256 確認)、speech.dll を読み、ルートに合わせてロード/アンロードする。
+    /// 起動時: 前回の中途ファイル (`.part`) を消してから `refresh`。
+    /// ダウンロード中の `.part` を消さないよう、掃除は DL が始まりうる前の起動時だけ
+    pub fn startup(&self) {
+        remove_parts(&[self.dir.clone(), self.dir.join("models")]);
+        self.refresh();
+    }
+
+    /// 導入状態を調べ直し (SHA-256 確認)、speech.dll を読み、ルートに合わせてロード/アンロードする。
     /// 初回は手で置いた gguf の SHA-256 を取るので数秒かかる (呼び出し側はバックグラウンドで)。
-    pub fn refresh(&self, routes: &[Route]) {
-        for d in [self.dir.clone(), self.dir.join("models")] {
-            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
-                if e.path().extension().is_some_and(|x| x == "part") {
-                    let _ = std::fs::remove_file(e.path());
-                }
-            }
-        }
+    pub fn refresh(&self) {
         for m in Model::ALL {
             let ok = verified(&self.model_path(m), m.asset().size, m.asset().sha256);
             self.slots[m.idx()].installed.store(ok, Ordering::SeqCst);
@@ -496,19 +569,28 @@ impl Speech {
             });
         }
         self.emit();
-        self.sync(routes);
+        self.sync();
     }
 
-    /// 有効なルートが使うモデルだけを読み込み、使わなくなったものは解放する
-    pub fn sync(&self, routes: &[Route]) {
-        let need = needed(routes);
+    /// 有効なルートが選んでいるモデルを読み込み、選ばれていないモデルは最後に使ってから IDLE_UNLOAD 経ったら解放する。
+    /// ルートは呼んだ時点の config から読む
+    pub fn sync(&self) {
+        let _g = lock(&self.sync_lock);
+        let need = needed(&lock(&self.app.state::<AppState>().config).routes);
         let api = lock(&self.lib).as_ref().ok().cloned();
         for m in Model::ALL {
             let s = &self.slots[m.idx()];
-            let want = need[m.idx()] && s.installed.load(Ordering::SeqCst) && api.is_some();
-            if want == s.wanted.swap(want, Ordering::SeqCst) {
+            let pinned = need[m.idx()];
+            if s.pinned.swap(pinned, Ordering::SeqCst) && !pinned {
+                *lock(&s.last_used) = Instant::now();
+            }
+            let wanted = s.wanted.load(Ordering::SeqCst);
+            let idle = lock(&s.last_used).elapsed() >= IDLE_UNLOAD;
+            let want = s.installed.load(Ordering::SeqCst) && api.is_some() && (pinned || (wanted && !idle));
+            if want == wanted {
                 continue;
             }
+            s.wanted.store(want, Ordering::SeqCst);
             let cmd = match &api {
                 Some(api) if want => {
                     // ワーカーが受け取る前の enqueue でも「ロード中」と分かるように先に出す
@@ -522,20 +604,20 @@ impl Speech {
     }
 
     /// エラーからの再試行: いったん解放してから読み直す
-    pub fn reload(&self, routes: &[Route]) {
+    pub fn reload(&self) {
         for s in &self.slots {
             s.wanted.store(false, Ordering::SeqCst);
             let _ = s.tx.send(Cmd::Unload(None));
         }
         if lock(&self.lib).is_err() {
-            self.refresh(routes);
+            self.refresh();
         } else {
-            self.sync(routes);
+            self.sync();
         }
     }
 
     /// モデルを解放してからファイルを消す
-    pub fn delete_model(&self, m: Model, routes: &[Route]) -> anyhow::Result<()> {
+    pub fn delete_model(&self, m: Model) -> anyhow::Result<()> {
         let s = &self.slots[m.idx()];
         s.wanted.store(false, Ordering::SeqCst);
         let (ack, done) = channel();
@@ -548,11 +630,12 @@ impl Speech {
         }
         s.installed.store(false, Ordering::SeqCst);
         self.emit();
-        self.sync(routes);
+        self.sync();
         Ok(())
     }
 
     /// 1文を合成する (tts スレッドから呼び、ワーカーの結果を待つ)。Ok(None) = 取り消された。
+    /// 待つ間も取り消しを見る (GPU がハングしても skip / stop_all で tts スレッドが戻る)。SYNTH_TIMEOUT を超えたら error。
     /// ponytail: 文ごとに全サンプルを受けてから再生する。Qwen は 0.08 秒ずつ音を返すので、
     /// 最初の音を早めたくなったらチャンクを Clip にして流す (ストリーミング再生)。
     pub fn synth(
@@ -566,7 +649,20 @@ impl Speech {
         let (reply, rx) = channel();
         let job = Job { text: text.to_owned(), voice: voice.clone(), speed, log_id, cancel: cancel.clone(), reply };
         self.slots[voice.model.idx()].tx.send(Cmd::Synth(job)).map_err(|_| anyhow!("speech thread stopped"))?;
-        let r = rx.recv().map_err(|_| anyhow!("speech thread stopped"))?;
+        let deadline = Instant::now() + SYNTH_TIMEOUT;
+        let r = loop {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(r) => break r,
+                Err(RecvTimeoutError::Disconnected) => bail!("speech thread stopped"),
+                // ワーカーはまだ合成中でも戻る (結果は捨てられる)
+                Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::Relaxed) => return Ok(None),
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
+                    self.cancel(log_id);
+                    bail!("local TTS did not finish in {} s (the GPU may be stuck)", SYNTH_TIMEOUT.as_secs());
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        };
         Ok(r?.map(|(rate, mut pcm)| {
             postprocess(&mut pcm, rate);
             (rate, pcm)
@@ -592,6 +688,22 @@ impl Speech {
     }
 }
 
+/// 合成に回してよい状態か (ロード中は待たせない)
+fn ready(state: SpeechState) -> bool {
+    state == SpeechState::Ready
+}
+
+/// 前回の中途ファイル (`*.part`) を消す
+fn remove_parts(dirs: &[PathBuf]) {
+    for d in dirs {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            if e.path().extension().is_some_and(|x| x == "part") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 // ---- ワーカー ----
 
 /// 読み込んだモデル。ワーカースレッドの外に出さない
@@ -599,6 +711,10 @@ struct Loaded {
     api: Arc<Api>,
     model: P,
     rate: u32,
+    /// 足した参照声の id (speech.cpp は同じ名前の2回目の voice_add をエラーにする)
+    voices: HashSet<String>,
+    /// ロード時に足せなかった参照声 (SpeechEngine.message に出す)
+    warning: Option<String>,
 }
 
 impl Drop for Loaded {
@@ -623,15 +739,15 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
             let sp = &app.state::<AppState>().speech;
             match cmd {
                 Cmd::Load(api) => {
-                    if loaded.is_some() {
-                        sp.set_state(m, SpeechState::Ready, None);
+                    if let Some(l) = &loaded {
+                        sp.set_state(m, SpeechState::Ready, l.warning.clone());
                         continue;
                     }
                     sp.set_state(m, SpeechState::Loading, None);
                     match load(&app, &api, m, &sp.model_path(m)) {
                         Ok(l) => {
+                            sp.set_state(m, SpeechState::Ready, l.warning.clone());
                             loaded = Some(l);
-                            sp.set_state(m, SpeechState::Ready, None);
                         }
                         Err((state, e)) => sp.set_state(m, state, Some(format!("{e:#}"))),
                     }
@@ -652,7 +768,8 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
                     let _ = job.reply.send(r);
                 }
                 Cmd::AddVoice { id, path, reply } => {
-                    let r = loaded.as_ref().map_or(Ok(()), |l| voice_add(l, &id, &path));
+                    // ロード時に voices/ から足し済みなら成功扱い (ロード中に登録したとき)
+                    let r = loaded.as_mut().map_or(Ok(()), |l| voice_add(l, &id, &path));
                     let _ = reply.send(r);
                 }
             }
@@ -665,23 +782,24 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
 }
 
 /// device="gpu" 固定で読み (失敗は unavailable: 黙って CPU にしない。CPU は RTF 4〜28 で実用外)、
-/// 参照声を足し、短文を1回合成して温める (初回はシェーダのコンパイルで Qwen ~67 秒 / Irodori ~28 秒)
+/// 参照声を足し、短文を1回合成して温める (初回はシェーダのコンパイルで Qwen ~67 秒 / Irodori ~28 秒)。
+/// 温めは自前の1回だけ (set_warmup は使わない): 実際と同じ経路 (Qwen は en・ryan) を通し、その間を warming として出せる
 fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded, (SpeechState, anyhow::Error)> {
     let err = |e| (SpeechState::Error, e);
     let path = c(path.to_str().ok_or_else(|| err(anyhow!("model path is not UTF-8")))?).map_err(err)?;
     let mut lp: P = std::ptr::null_mut();
     let mut model: P = std::ptr::null_mut();
-    let st = unsafe {
+    unsafe {
         api.check((api.speech_load_params_new)(&mut lp), "load_params_new").map_err(err)?;
-        let r = api
-            .check((api.speech_load_params_set_device)(lp, c"gpu".as_ptr()), "set_device")
-            .and_then(|()| api.check((api.speech_load_params_set_warmup)(lp, 1), "set_warmup"))
-            .map(|()| (api.speech_model_load)(path.as_ptr(), lp, &mut model));
+        // last_error は次の呼び出しで消えるので、load_params_free の前に check する
+        let r = api.check((api.speech_load_params_set_device)(lp, c"gpu".as_ptr()), "set_device").map_err(err).and_then(|()| {
+            api.check((api.speech_model_load)(path.as_ptr(), lp, &mut model), "model_load")
+                .map_err(|e| (SpeechState::Unavailable, e))
+        });
         (api.speech_load_params_free)(lp);
-        r.map_err(err)?
-    };
-    api.check(st, "model_load").map_err(|e| (SpeechState::Unavailable, e))?;
-    let mut l = Loaded { api: api.clone(), model, rate: 0 };
+        r?;
+    }
+    let mut l = Loaded { api: api.clone(), model, rate: 0, voices: HashSet::new(), warning: None };
     unsafe {
         let mut info: P = std::ptr::null_mut();
         api.check((api.speech_model_get_info)(model, &mut info), "model_get_info").map_err(err)?;
@@ -690,11 +808,14 @@ fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded
     }
     let st = app.state::<AppState>();
     if m == Model::Irodori {
-        for v in crate::voices::list(&st.voices_dir) {
-            if let Err(e) = voice_add(&l, &v.id, &crate::voices::wav_path(&st.voices_dir, &v.id)) {
-                eprintln!("reference voice {}: {e:#}", v.id);
-            }
-        }
+        let failed: Vec<String> = crate::voices::list(&st.voices_dir)
+            .into_iter()
+            .filter_map(|v| {
+                let e = voice_add(&mut l, &v.id, &crate::voices::wav_path(&st.voices_dir, &v.id)).err()?;
+                Some(format!("reference voice \"{}\" could not be loaded: {e:#}", v.name))
+            })
+            .collect();
+        l.warning = (!failed.is_empty()).then(|| failed.join("; "));
     }
     st.speech.set_state(m, SpeechState::Warming, None);
     let (text, voice, lang) = match m {
@@ -708,9 +829,15 @@ fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded
     Ok(l)
 }
 
-fn voice_add(l: &Loaded, id: &str, path: &Path) -> anyhow::Result<()> {
+/// 足し済みの id は何もしない
+fn voice_add(l: &mut Loaded, id: &str, path: &Path) -> anyhow::Result<()> {
+    if l.voices.contains(id) {
+        return Ok(());
+    }
     let path = c(path.to_str().context("voice path is not UTF-8")?)?;
-    l.api.check(unsafe { (l.api.speech_voice_add)(l.model, c(id)?.as_ptr(), path.as_ptr()) }, "voice_add")
+    l.api.check(unsafe { (l.api.speech_voice_add)(l.model, c(id)?.as_ptr(), path.as_ptr()) }, "voice_add")?;
+    l.voices.insert(id.to_owned());
+    Ok(())
 }
 
 /// Ok(None) = 取り消された
@@ -726,6 +853,7 @@ fn synth(l: &Loaded, job: &Job, running: &Mutex<Option<Running>>) -> anyhow::Res
         // 同じ声質で読ませる (Irodori の none は seed ごとに声が変わる)
         api.check((api.speech_request_set_int)(req.1, OPT_SEED, 42), "seed")?;
         match v.model {
+            // ponytail: Qwen3-TTS 0.6B は speed を受けない (ルートの速さは効かない)。要るなら合成後にタイムストレッチ
             Model::Qwen => {
                 api.check((api.speech_request_set_string)(req.1, OPT_LANGUAGE, c(v.lang)?.as_ptr()), "language")?;
                 // 1文の上限 (モデルの上限 655 秒まで喋り続けないように)
@@ -817,7 +945,7 @@ fn verified(path: &Path, size: u64, sha256: &str) -> bool {
     ok
 }
 
-/// 足りないもの (speech.dll・LICENSE・指定モデル) だけ DL する。各ファイルは `.part` に書いて SHA-256 を確かめてから rename。
+/// 足りないもの (speech.dll・指定モデル) だけ DL し、LICENSE 本文 (アプリに内蔵) を書き出す。各ファイルは `.part` に書いて SHA-256 を確かめてから rename。
 pub async fn download(app: &AppHandle, m: Model) -> anyhow::Result<()> {
     let sp = &app.state::<AppState>().speech;
     let cancel = &sp.cancel_download;
@@ -827,10 +955,9 @@ pub async fn download(app: &AppHandle, m: Model) -> anyhow::Result<()> {
     if !verified(&dll, DLL_SIZE, DLL_SHA256) {
         fetch_dll(app, &client, &dll, cancel).await.context("speech.dll")?;
     }
-    for (name, asset) in &LICENSES {
-        let dest = sp.dir.join(name);
-        if !dest.is_file() {
-            models::fetch(app, &client, asset, &dest, cancel).await?;
+    for l in &LICENSES {
+        if let (Some(file), Some(text)) = (l.file, l.text) {
+            std::fs::write(sp.dir.join(file), text)?;
         }
     }
     let dest = sp.model_path(m);
@@ -852,7 +979,8 @@ async fn fetch_dll(app: &AppHandle, client: &reqwest::Client, dll: &Path, cancel
         tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
             let bytes = std::fs::read(&zip)?;
             let mut entry = zip_entry(&bytes, "speech.dll")?;
-            let n = std::io::copy(&mut entry, &mut std::fs::File::create(&part)?)?;
+            // 中身の大きさは zip の宣言を信じず、期待より大きければ途中で止める
+            let n = std::io::copy(&mut (&mut entry).take(DLL_SIZE + 1), &mut std::fs::File::create(&part)?)?;
             ensure!(n == DLL_SIZE && sha256_file(&part)? == DLL_SHA256, "speech.dll: size/sha256 mismatch ({n} bytes)");
             std::fs::rename(&part, &dll)?;
             std::fs::write(marker(&dll), DLL_SHA256)?;
@@ -954,8 +1082,8 @@ mod tests {
 
     #[test]
     fn routing_rules() {
-        let all = |_: Model, _: bool| true;
-        let none = |_: Model, _: bool| false;
+        let all = |_: Model| true;
+        let none = |_: Model| false;
         let vv = Voice::Voicevox { style_id: 3 };
         let iro = Voice::Speech { model: Model::Irodori, voice: "none".into(), instructions: Some("低い声".into()) };
         // 日本語はルートの声
@@ -979,23 +1107,64 @@ mod tests {
         assert_eq!(choose(&Voice::Google, "English", all), Some(Speaker::Google("en")));
         assert_eq!(choose(&Voice::Google, "Japanese", all), Some(Speaker::Google("ja")));
         assert_eq!(choose(&vv, "Klingon", all), None);
-        // ロード中: 自分の声なら待つ、日本語以外の自動切り替えでは待たない
-        let own_only = |_: Model, own: bool| own;
-        assert!(matches!(choose(&iro, "Japanese", own_only), Some(Speaker::Speech(v)) if v.model == Model::Irodori));
-        assert_eq!(choose(&vv, "English", own_only), Some(Speaker::Google("en")));
-        assert_eq!(choose(&speech("ryan"), "German", own_only), sv(Model::Qwen, "ryan", "de"));
+        // ロード中 (loading / warming) は自分の声でも待たずに Google
+        for st in [SpeechState::Loading, SpeechState::Warming, SpeechState::Idle, SpeechState::Error] {
+            let loading = |_: Model| ready(st);
+            assert_eq!(choose(&iro, "Japanese", loading), Some(Speaker::Google("ja")));
+            assert_eq!(choose(&vv, "English", loading), Some(Speaker::Google("en")));
+            assert_eq!(choose(&speech("ryan"), "German", loading), Some(Speaker::Google("de")));
+        }
+        // usable は使いたいモデルについてだけ聞く (ロードのきっかけになる)
+        let asked = std::cell::RefCell::new(vec![]);
+        let spy = |m: Model| {
+            asked.borrow_mut().push(m);
+            false
+        };
+        choose(&vv, "Japanese", spy);
+        choose(&vv, "Thai", spy);
+        choose(&Voice::Google, "English", spy);
+        assert!(asked.borrow().is_empty());
+        choose(&vv, "English", spy);
+        choose(&iro, "Japanese", spy);
+        assert_eq!(*asked.borrow(), [Model::Qwen, Model::Irodori]);
     }
 
     #[test]
     fn needed_models() {
         let mut routes = crate::config::Config::default_with(None).routes; // reader (有効, VOICEVOX)
-        assert_eq!(needed(&routes), [true, false]);
-        routes[1].voice = Voice::Google;
-        assert_eq!(needed(&routes), [false, false]);
+        assert_eq!(needed(&routes), [false, false], "VOICEVOX だけなら Qwen も常駐させない (日本語以外は使うときに読む)");
         routes[0].voice = Voice::Speech { model: Model::Irodori, voice: "none".into(), instructions: None };
         assert_eq!(needed(&routes), [false, false], "無効なルートは数えない");
         routes[0].enabled = true;
+        assert_eq!(needed(&routes), [false, true], "Irodori を選んでも Qwen は常駐させない");
+        routes[1].voice = speech("ryan");
         assert_eq!(needed(&routes), [true, true]);
+    }
+
+    #[test]
+    fn removes_only_part_files() {
+        let dir = std::env::temp_dir().join(format!("vrct-tts-parts-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        for f in ["speech.dll", "speech.zip.part", "models/a.gguf", "models/a.part", "models/a.gguf.sha256"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        remove_parts(&[dir.clone(), dir.join("models"), dir.join("missing")]);
+        assert!(dir.join("speech.dll").exists() && dir.join("models/a.gguf").exists() && dir.join("models/a.gguf.sha256").exists());
+        assert!(!dir.join("speech.zip.part").exists() && !dir.join("models/a.part").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 実物の配布 zip から speech.dll を取り出す (spike で DL した zip を `VRCT_TTS_SPEECH_ZIP` で渡す)
+    #[test]
+    #[ignore]
+    fn extracts_dll_from_release_zip() {
+        let zip = std::fs::read(std::env::var("VRCT_TTS_SPEECH_ZIP").expect("set VRCT_TTS_SPEECH_ZIP")).unwrap();
+        models::verify(&zip, ZIP.sha256).unwrap();
+        let mut dll = Vec::new();
+        zip_entry(&zip, "speech.dll").unwrap().take(DLL_SIZE + 1).read_to_end(&mut dll).unwrap();
+        assert_eq!(dll.len() as u64, DLL_SIZE);
+        let sha: String = Sha256::digest(&dll).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sha, DLL_SHA256);
     }
 
     #[test]
@@ -1046,7 +1215,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(marker(&f)).unwrap(), sha);
         assert!(verified(&f, 3, sha), "印で確認");
         assert_eq!(Model::Qwen.file(), "Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf");
-        assert!(LICENSES.iter().all(|(n, a)| n.ends_with(".txt") && a.url.starts_with("https://") && a.sha256.len() == 64));
+        assert!(LICENSES.iter().all(|l| l.url.starts_with("https://") && l.file.is_some() == l.text.is_some()));
+        assert!(LICENSES.iter().filter_map(|l| l.text).all(|t| t.starts_with("MIT License")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

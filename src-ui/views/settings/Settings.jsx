@@ -1,18 +1,19 @@
 // 設定 (サイドバー型)
 import { useEffect, useState } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES } from "../../texts.js";
 import {
-    appStateAtom, errorAtom, langAtom, routeName, speechEngine, useCall, useSaveRoute, useSetLanguage, useT, viewAtom, voiceModelsAtom,
+    appStateAtom, errorAtom, langAtom, routeName, settingsPageAtom, speechEngine, useCall, useSaveRoute, useSetLanguage, useT, viewAtom,
+    voiceModelsAtom,
 } from "../../store.js";
 import { TitleBar } from "../common/TitleBar.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
-import { LocalTts, RefVoices, SPEECH_MODELS } from "./LocalTts.jsx";
-import { DebouncedRange, Row, VoiceHint, VoiceSelect, controls as c } from "../common/controls.jsx";
+import { LocalTts, RefVoices } from "./LocalTts.jsx";
+import { DebouncedRange, ErrorBox, Row, VoiceHint, VoiceSelect, controls as c, hasLocalTts } from "../common/controls.jsx";
 import s from "./Settings.module.css";
 
 const SECTIONS = {
@@ -28,7 +29,7 @@ export const Settings = () => {
     const T = useT();
     const setView = useSetAtom(viewAtom);
     const error = useAtomValue(errorAtom);
-    const [page, setPage] = useState("connection");
+    const [page, setPage] = useAtom(settingsPageAtom);
     const { body: Body, desc, note } = SECTIONS[page];
     return (
         <div className={s.page}>
@@ -48,7 +49,7 @@ export const Settings = () => {
                         <h1 className={s.h1}>{T.nav[page]}</h1>
                         <p className={s.desc}>{T[desc]}</p>
                     </div>
-                    {error && <div className={c.error} role="alert">{error}</div>}
+                    <ErrorBox message={error} />
                     <Body />
                     {note && <p className={c.muted}>{T[note]}</p>}
                 </main>
@@ -75,7 +76,7 @@ const Voices = () => {
                             onClick={() => call("reload_engine")}>{T.reload_engine}</button>
                     </div>
                 </div>
-                {engine.message && <div className={c.error}>{engine.message}</div>}
+                <ErrorBox message={engine.message} alert={false} />
             </div>
             <div className={c.box}>
                 <span className={c.box_title}>{T.route_voices}</span>
@@ -97,6 +98,7 @@ const Voices = () => {
                         )}</Row>
                     </div>
                 ))}
+                {!hasLocalTts(state) && <p className={c.muted}>{T.speech_not_installed_hint}</p>}
             </div>
             <LocalTts />
             {speechEngine(state, "irodori-mf").state !== "notInstalled" && <RefVoices />}
@@ -159,7 +161,7 @@ const Dictionary = () => {
                     </>
                 )}</Row>
                 <p className={c.hint_wide}>{T.dict_priority_hint}</p>
-                {error && <div className={c.error} role="alert">{error}</div>}
+                <ErrorBox message={error} />
                 <div className={c.actions}>
                     {editing !== null && <button type="button" className={c.ghost} onClick={reset}>{T.cancel}</button>}
                     <button type="submit" className={c.primary}>{editing === null ? T.dict_add : T.dict_update}</button>
@@ -204,19 +206,15 @@ const Display = () => {
     );
 };
 
-/** speech.dll に入っているもの + モデル。LICENSE 本文は DL 時にアプリデータの speech/ に保存する */
-const SPEECH_LICENSES = [
-    ["speech.cpp v0.11.3 (© 2026 Sakasegawa)", "MIT License", "https://github.com/nyosegawa/speech.cpp/blob/v0.11.3/LICENSE"],
-    ["ggml (© 2023-2026 The ggml authors)", "MIT License", "https://github.com/ggml-org/ggml/blob/master/LICENSE"],
-    ...SPEECH_MODELS.map((m) => [m.name, m.ethics ? `${m.license} + ethical restrictions` : m.license, m.url]),
-];
-
 const Credits = () => {
     const T = useT();
     const credits = useAtomValue(appStateAtom).credits;
     const [terms, setTerms] = useState(null);
+    // speech.dll に入っているもの + モデル (`{ name, license, url, text? }`、本文は Rust に内蔵)
+    const [licenses, setLicenses] = useState(null);
     useEffect(() => {
         invoke("get_terms").then(setTerms).catch((e) => setTerms({ error: String(e) }));
+        invoke("get_speech_licenses").then(setLicenses).catch((e) => setLicenses({ error: String(e) }));
     }, []);
     return (
         <>
@@ -226,11 +224,21 @@ const Credits = () => {
             <section className={c.box} aria-label={T.credits_speech}>
                 <h2 className={c.box_title}>{T.credits_speech}</h2>
                 <p className={c.muted}>{T.credits_speech_desc}</p>
-                {SPEECH_LICENSES.map(([name, license, url]) => (
-                    <p key={name} className={s.credit}>
-                        {name} — {license}{" "}
-                        <button type="button" className={c.link} onClick={() => invoke("open_url", { url })}>{T.open_official}</button>
-                    </p>
+                {!licenses && <p className={c.muted}>{T.licenses_loading}</p>}
+                <ErrorBox message={licenses?.error} alert={false} />
+                {Array.isArray(licenses) && licenses.map((l) => (
+                    <div key={l.name} className={s.license}>
+                        <p className={s.credit}>
+                            {l.name} — {l.license}{" "}
+                            <button type="button" className={c.link} onClick={() => invoke("open_url", { url: l.url })}>{T.open_official}</button>
+                        </p>
+                        {l.text && (
+                            <details>
+                                <summary className={s.summary}>{T.show_terms}</summary>
+                                <pre className={s.terms} tabIndex={0}>{l.text}</pre>
+                            </details>
+                        )}
+                    </div>
                 ))}
                 <p className={c.warning}>{T.irodori_ethics}</p>
             </section>

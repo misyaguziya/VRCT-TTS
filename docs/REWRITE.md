@@ -88,7 +88,8 @@ type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
 | `speak` | `{ text, routeId, preview? }` → () (手入力読み上げ。preview=true は試聴: ルートの声で既定デバイスへ) |
 | `skip` / `stop_all` | → () |
 | `test_tone` | `{ deviceId }` → () |
-| `download_speech_model` | `{ model }` → () (speech.dll・LICENSE が無ければそれも。進捗は download_progress。終わったら導入状態を調べ直してロード) |
+| `download_speech_model` | `{ model }` → () (speech.dll が無ければそれも。LICENSE 本文は内蔵のものを書き出す。進捗は download_progress。終わったら導入状態を調べ直してロード) |
+| `get_speech_licenses` | → `{ name, license, url, text? }[]` (speech.cpp・ggml (nyosegawa/ggml@2e03212)・Qwen3-TTS・Irodori・Semantic-DACVAE-Japanese-32dim・DACVAE。text = 内蔵の本文) |
 | `cancel_speech_download` | → () (DL 中のファイルを消して中断) |
 | `delete_speech_model` | `{ model }` → () (ワーカーで解放してから gguf を消す) |
 | `reload_speech` | → () (解放して読み直す。speech.dll の読み直しも) |
@@ -173,39 +174,53 @@ WebSocket は 1 MiB を超えるメッセージ/フレームを受けない。
     無ければ unavailable + 理由。FFI は speech.h から必要な関数だけ手書き (マクロで関数ポインタ表)。文字列・パスは UTF-8。
   - モデルごとにワーカースレッド1本 + チャネル (`Load` / `Unload(ack)` / `Synth` / `AddVoice`)。ロード・合成・解放はワーカーだけが行い、
     free は request → model の順。tts スレッドは `Speaker::Speech` の文ごとに `Speech::synth` でワーカーの結果を待つ (ストリーミング再生はしない)。
-  - 配布物 (URL・サイズ・SHA-256 固定、`.part` → 検証 → rename、失敗・中断時は中途ファイルを消す。起動時にも `*.part` を掃除):
+  - 配布物 (URL・サイズ・SHA-256 固定、`.part` → 検証 → rename、失敗・中断時は中途ファイルを消す。
+    `*.part` の掃除は起動時だけ (DL 中の `.part` を消さないよう refresh ではしない)):
     | 対象 | URL | bytes | SHA-256 |
     |---|---|---|---|
     | speech.cpp v0.11.3 | nyosegawa/speech.cpp `releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip` → `speech.dll` だけ取り出す | 29,738,369 (dll 45,548,032) | `a62eb1f1…f865` (dll `d1be90b9…0225`) |
-    | LICENSE | `raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/LICENSE` → `LICENSE-speech.cpp.txt` | 1,067 | `688f8aca…521a` |
-    | ggml LICENSE | `raw.githubusercontent.com/nyosegawa/ggml/2e032120…/LICENSE` (v0.11.3 の submodule) → `LICENSE-ggml.txt` | 1,078 | `94f29bbe…010d` |
-    | Qwen3-TTS 0.6B Q8_0 (Apache-2.0) | `huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf` → `models/` | 1,213,534,464 | `f606ea39…8cc6` |
-    | Irodori v4.1-Small-MF Q8_0 (MIT + 倫理条件) | `huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/main/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf` → `models/` | 1,207,133,984 | `2d161b0b…086a` |
-    完全な値は `speech.rs` の定数。zip は中央ディレクトリを読む最小実装 (`zip_entry`、stored/deflate のみ。zip crate 2.4 は deflate の展開だけを選べず zopfli まで入るので見送り)。
-    導入済み = サイズ一致 + `<file>.sha256` の印。印が無い (手で置いた) ファイルは起動時に一度だけ SHA-256 を取って印を書く (debug ビルドだと 1.2GB で約 1.5 分)。
+    | Qwen3-TTS 0.6B Q8_0 (Apache-2.0) | `huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/fd9df936…/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf` → `models/` | 1,213,534,464 | `f606ea39…8cc6` |
+    | Irodori v4.1-Small-MF Q8_0 (MIT + 倫理条件) | `huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1b…/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf` → `models/` | 1,207,133,984 | `2d161b0b…086a` |
+    HF は `resolve/main` ではなく repo のコミットに固定 (HF API の `sha`。X-Linked-ETag が上の SHA-256 と一致することを確認済み)。
+    ライセンス本文 (speech.cpp v0.11.3 と nyosegawa/ggml@2e03212 の LICENSE。配布 zip に無い) は `src-tauri/licenses/` に置いて `include_str!` し、
+    DL 時に `speech/LICENSE-*.txt` に書き出す (ネットからは取らない)。Irodori の gguf には音声コーデック Semantic-DACVAE-Japanese-32dim (MIT、
+    facebookresearch/dacvae (Apache-2.0) 由来) も入っている。一覧は `speech::LICENSES` / `get_speech_licenses`。
+    完全な値は `speech.rs` の定数。zip は中央ディレクトリを読む最小実装 (`zip_entry`、stored/deflate のみ。zip crate 2.4 は deflate の展開だけを選べず zopfli まで入るので見送り)。展開は `take(dll サイズ+1)` で打ち切る。
+    導入済み = サイズ一致 + `<file>.sha256` の印。DL したものは検証済みなので印を書くだけ。印が無い (開発時に spike の gguf を手で置いた) ファイルは
+    起動時に一度だけ SHA-256 を取って印を書く (debug ビルドだと 1.2GB で約 1.5 分)。印が無いと起動のたびに 2.4GB をハッシュすることになるので残している。
     speech.dll だけが消えた・壊れたときは unavailable になり、DL ボタンで dll だけを取り直せる。
   - 声の決定 (`speech::choose`、lib.rs enqueue): 声が Google → 全言語 Google。日本語 (空含む) → ルートの声 (VOICEVOX / Irodori / Qwen、
     speech のモデルが使えなければ Google)。日本語以外 → Qwen が使え、Qwen の言語 (de/en/es/fr/it/ja/ko/pt/ru/zh。VRCT の Chinese Simplified/Traditional → zh、
     Cantonese は対象外) なら Qwen、話者はルートで Qwen の話者を選んでいればそれ、無ければ en→ryan / zh→serena / ko→sohee / ja→ono_anna / 他→ryan。それ以外は Google。
-    「使える」= ready。ルート自身の声がそのモデルならロード中 (loading/warming) でも送ってワーカーのキューで待たせる。
+    「使える」= ready のときだけ。ロード中 (loading/warming)・未準備は、ルート自身の声でも Google で読む (ワーカーのキューで待たせると
+    tts スレッドごと最大 ~67 秒止まり、他ルートの VOICEVOX / Google も stop_all も効かなくなるため)。
     削除済みの参照声 (モデルには残る) は enqueue で error。訳文の日本語優先 (router) は VOICEVOX と Irodori (`Voice::japanese_only`)。
     save_route は Qwen の話者名を `QWEN_SPEAKERS` で検証する。
-  - ライフサイクル: `speech::needed` = 有効なルートが使うモデル (Speech の声 → そのモデル、Google 以外の声 → Qwen も (日本語以外用))。
-    起動時 (バックグラウンド)・save_route / delete_route・DL 後・削除後に `sync` し、要るものだけ Load、要らなくなったら Unload。
-    ロードは device="gpu" 固定 (失敗は unavailable。黙って CPU にしない: CPU は RTF 4〜28)、`set_warmup(1)` + 短文1回の合成 (Qwen "Hello." / Irodori "こんにちは。")。
-    Irodori はロード時に `voices/` の参照声を全部 `speech_voice_add`。状態は `speech` event、UI はロード中に「準備中 (初回は1分ほど…)」。
+  - ライフサイクル: `speech::needed` = 有効なルートが声として選んでいるモデル (常に読み込む)。VOICEVOX だけの人には Qwen を読み込まない
+    (VRAM 1.2〜1.5GB と起動ごとの warm-up が VRChat の GPU と競合するため)。日本語以外の自動切り替え (VOICEVOX / Irodori のルートの Qwen) や
+    オフのルートの試聴は、`choose` がそのモデルを使おうとした時点 (`Speech::usable`) で Load を送り、その発話は Google で読む (以後 ready ならそのモデル)。
+    選ばれていないモデルは最後に使ってから 10 分 (`IDLE_UNLOAD`) で Unload。ルートから外れたときもそこから 10 分待つ (オン/オフの往復で解放→再 warm-up しない)。
+    `sync` は起動時 (バックグラウンド)・save_route / delete_route・DL 後・削除後と、1 分ごとのタイマーで呼ぶ。ルートは呼んだ時点の config を
+    `sync_lock` の中で読む (古いルートのスナップショットで後から上書きしない)。
+    ロードは device="gpu" 固定 (失敗は unavailable。黙って CPU にしない: CPU は RTF 4〜28)、温めは短文1回の自前合成 (Qwen "Hello."・ryan・en / Irodori "こんにちは。") だけ
+    (`set_warmup(1)` は同じ目的の短いリクエストなので二重になる。自前のほうが実際の経路を通り、その間を warming として出せる)。
+    `speech_model_load` の失敗理由 (last_error) は `load_params_free` の前に読む。
+    Irodori はロード時に `voices/` の参照声を全部 `speech_voice_add` (足せなかったものは ready の `message` に出す)。足した id はワーカーが覚え、
+    ロード中に登録した声の `AddVoice` は二重登録せず成功扱い。状態は `speech` event、UI はロード中に「準備中 (初回は1分ほど…)」。
     SpeechEngine.state の `idle` = 導入済みだが使うルートが無く読み込んでいない (依頼時の状態一覧に追加)。
   - 合成: 文分割は Google と同じ `google::chunks` (Irodori は ~100 文字超で崩れる)。seed 42 固定 (Irodori の none は seed ごとに声が変わる)。
-    Qwen は language と max_seconds=30 (1文の暴走防止)、speed は効かない。Irodori は instructions (≤300 文字に切る) と speed (0.5〜2)。
+    Qwen は language と max_seconds=30 (1文の暴走防止)、speed は効かない (0.6B は speed を受けない)。Irodori は instructions (≤300 文字に切る) と speed (0.5〜2)。
     後処理 (`postprocess`): ピーク -30dB を初めて超えた所の 50ms 手前より前を捨て (Qwen の冒頭 0.45〜0.69s の無音)、RMS -20dBFS に揃える (ピーク -1dBFS・+20dB まで)。
-    skip / stop_all は取り消しフラグに加えて合成中の request を `speech_request_cancel` (実測: 次の文の合成が止まり、ワーカーはそのまま次を処理できる)。
+    skip / stop_all (とログ溢れで捨てた項目) は取り消しフラグに加えて合成中の request を `speech_request_cancel` (実測: 次の文の合成が止まり、ワーカーはそのまま次を処理できる)。
+    tts スレッドは結果を `recv_timeout` で待ちながら取り消しフラグを見る (GPU がハングしても stop が効く)。90 秒 (`SYNTH_TIMEOUT`) を超えたら項目を error にする。
   - 参照声 (`voices.rs`): webview の `<input type=file>` で読んだ bytes を raw body で受け (JSON 配列だと数十 MB)、Rust 側でも
-    同意必須・名前 1〜40 文字・RIFF/WAVE (PCM/float/extensible)・1〜120 秒・50MB 以下を検証。`<id>.wav` → `<id>.json` (`{id,name,consentAt}`) の順に保存。
+    同意必須・名前 1〜40 文字・RIFF/WAVE (PCM/float/extensible)・1〜120 秒・50MB 以下を検証 (大きさは body を複製する前にも見る)。
+    `<id>.wav` → `<id>.json` (`{id,name,consentAt}`) の順に保存。id は `v` + 16進のみで、一覧・削除は json の id がこの形かつファイル名と一致するものだけ (パスに使うため)。
     Irodori を読み込み中なら即 `speech_voice_add` し、失敗したら登録を取り消す。外部には送らない。speech.cpp に voice の削除 API は無いので、
     削除はファイルだけ (読み込み済みモデルには次のアンロードまで残る → enqueue で弾く)。
   - 実測 (spike + 実アプリ, RTX 2080 Ti): 初回だけシェーダコンパイルで Qwen ~67s / Irodori ~28s (ドライバのキャッシュ後はロード+warmup で数秒〜数十秒)。
     VRAM +1.2〜1.5GB/モデル (実アプリで Irodori のアンロードにより -1.46GB)。Qwen RTF 0.2〜1.27 (GPU 競合でぶれる)、Irodori RTF 0.05〜0.1。
     voicevox_onnxruntime と同一プロセスで共存 OK。1 モデル同時 1 リクエスト。
   - 制約・未対応: VRChat 実行中の GPU 競合は未計測。ストリーミング再生なし (Qwen は 0.08s ずつ返せる)。合成中は tts スレッドも待つ
-    (初回ロード中に speech の声のルートの項目が来ると、他ルートの VOICEVOX / Google も最大1分ほど待つ)。ルートがオフだとモデルを読まないので、
-    オフのルートで試聴すると Google で鳴る。Qwen 1.7B (instructions 対応) は未対応。
+    (ready のモデルにしか回さないので1文の合成時間だけ)。読み込んでいないモデルの最初の発話 (日本語以外の初回・オフのルートの試聴) は Google で鳴る。
+    Qwen 1.7B (instructions 対応) は未対応。

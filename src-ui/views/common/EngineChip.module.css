@@ -1,7 +1,7 @@
 .chip {
     font-size: 1.1rem;
     font-weight: 700;
-    padding: 0.2rem 0.8rem;
+    padding: 0.4rem 0.8rem;
     border-radius: 999px;
     white-space: nowrap;
     background: var(--dark_850_color);
@@ -24,4 +24,14 @@
 .unavailable {
     background: #3a1f20;
     color: #f0a0a2;
+}
+
+/* メインのヘッダ: 押すと設定の「声とエンジン」へ */
+.button {
+    border: 1px solid transparent;
+    min-height: 2.4rem;
+
+    &:hover {
+        border-color: currentColor;
+    }
 }

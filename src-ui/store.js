@@ -6,11 +6,14 @@ import { TEXTS, osLanguage } from "./texts.js";
 
 // get_state のスナップショット。event で部分更新する
 export const appStateAtom = atom(null);
-export const devicesAtom = atom([]);
+/** null = まだ取得していない */
+export const devicesAtom = atom(null);
 export const voiceModelsAtom = atom([]);
 export const errorAtom = atom("");
 /** "main" | "settings" | "setup" */
 export const viewAtom = atom("main");
+/** 設定で開いている項目 (メインのチップ・ヒントから直接開けるように atom に置く) */
+export const settingsPageAtom = atom("connection");
 /** download_progress event の最新値 `{ file, done, total }` */
 export const progressAtom = atom(null);
 /** Irodori の参照声 `{ id, name, consentAt }[]` */
@@ -93,7 +96,17 @@ export const useDevices = () => {
         window.addEventListener("focus", refresh);
         return () => window.removeEventListener("focus", refresh);
     }, [setDevices]);
-    return devices;
+    return devices ?? [];
+};
+
+/** 設定の項目を開く (`page` = "connection" | "voices" | …) */
+export const useOpenSettings = () => {
+    const setView = useSetAtom(viewAtom);
+    const setPage = useSetAtom(settingsPageAtom);
+    return useCallback((page) => {
+        setPage(page);
+        setView("settings");
+    }, [setView, setPage]);
 };
 
 /** 起動時に状態を取得し、Rust からの event を購読する */
