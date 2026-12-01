@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
-import { localizeError } from "../../texts.js";
+import { errorText, localizeError } from "../../texts.js";
 import c from "./controls.module.css";
 
 export { c as controls };
@@ -18,11 +18,11 @@ export const Row = ({ label, children, wide }) => {
     );
 };
 
-/** Rust のエラー文を表示言語で出す (原文は title に残す) */
+/** Rust のエラー (`{ code, message }`) か文字列を表示言語で出す (原文は title に残す) */
 export const ErrorBox = ({ message, alert = true }) => {
     const T = useT();
     return message ? (
-        <div className={c.error} role={alert ? "alert" : undefined} title={message}>{localizeError(message, T)}</div>
+        <div className={c.error} role={alert ? "alert" : undefined} title={errorText(message)}>{localizeError(message, T)}</div>
     ) : null;
 };
 

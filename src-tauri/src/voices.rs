@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, bail, ensure};
+use anyhow::{bail, ensure};
 use serde::{Deserialize, Serialize};
+
+use crate::error::{Code, coded};
 
 /// speech.cpp が受ける参照の長さの上限
 const MAX_SECONDS: f64 = 120.0;
@@ -52,8 +54,8 @@ pub fn list(dir: &Path) -> Vec<RefVoice> {
 
 /// RIFF/WAVE (PCM / float / extensible) で 1〜120 秒か。秒数を返す (デコードは speech.cpp が行う)
 pub fn validate_wav(b: &[u8]) -> anyhow::Result<f64> {
-    ensure!(b.len() <= MAX_BYTES, "the file is larger than {} MB", MAX_BYTES / 1024 / 1024);
-    ensure!(b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WAVE", "not a WAV file");
+    ensure!(b.len() <= MAX_BYTES, coded(Code::WavLarge, format!("the file is larger than {} MB", MAX_BYTES / 1024 / 1024)));
+    ensure!(b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WAVE", coded(Code::WavInvalid, "not a WAV file"));
     let u16_at = |s: &[u8], i: usize| u16::from_le_bytes([s[i], s[i + 1]]);
     let (mut pos, mut fmt, mut data) = (12usize, None, None);
     while pos + 8 <= b.len() {
@@ -67,24 +69,24 @@ pub fn validate_wav(b: &[u8]) -> anyhow::Result<f64> {
         }
         pos = pos.saturating_add(8).saturating_add(len).saturating_add(len & 1);
     }
-    let fmt = fmt.filter(|f| f.len() >= 16).context("the WAV file has no format chunk")?;
+    let fmt = fmt.filter(|f| f.len() >= 16).ok_or_else(|| coded(Code::WavInvalid, "the WAV file has no format chunk"))?;
     let (tag, ch, align, bits) = (u16_at(fmt, 0), u16_at(fmt, 2), u16_at(fmt, 12), u16_at(fmt, 14));
     let rate = u32::from_le_bytes(fmt[4..8].try_into()?);
-    ensure!(matches!(tag, 1 | 3 | 0xFFFE), "unsupported WAV encoding (use PCM)");
+    ensure!(matches!(tag, 1 | 3 | 0xFFFE), coded(Code::WavEncoding, "unsupported WAV encoding (use PCM)"));
     ensure!(
         (1..=8).contains(&ch) && (8_000..=192_000).contains(&rate) && matches!(bits, 8 | 16 | 24 | 32) && align > 0,
-        "unsupported WAV format ({ch} ch, {rate} Hz, {bits} bit)"
+        coded(Code::WavEncoding, format!("unsupported WAV format ({ch} ch, {rate} Hz, {bits} bit)"))
     );
-    let data = data.context("the WAV file has no audio data")?;
+    let data = data.ok_or_else(|| coded(Code::WavInvalid, "the WAV file has no audio data"))?;
     let secs = data as f64 / (f64::from(align) * f64::from(rate));
-    ensure!(secs >= MIN_SECONDS, "too short ({secs:.1} s; at least {MIN_SECONDS} s)");
-    ensure!(secs <= MAX_SECONDS, "longer than {MAX_SECONDS} s ({secs:.0} s)");
+    ensure!(secs >= MIN_SECONDS, coded(Code::WavShort, format!("too short ({secs:.1} s; at least {MIN_SECONDS} s)")));
+    ensure!(secs <= MAX_SECONDS, coded(Code::WavLong, format!("longer than {MAX_SECONDS} s ({secs:.0} s)")));
     Ok(secs)
 }
 
 /// 検証して保存する (WAV → json の順。json があるものだけが登録済み)。`consent` が無ければ登録しない
 pub fn add(dir: &Path, name: &str, wav: &[u8], consent: bool) -> anyhow::Result<RefVoice> {
-    ensure!(consent, "consent is required: register only your own voice or a voice you have permission to use");
+    ensure!(consent, coded(Code::Consent, "consent is required: register only your own voice or a voice you have permission to use"));
     let name = name.trim();
     ensure!(!name.is_empty() && name.chars().count() <= MAX_NAME_CHARS, "name must be 1 to {MAX_NAME_CHARS} characters");
     ensure!(!name.chars().any(char::is_control), "name contains control characters");
@@ -111,7 +113,7 @@ pub fn add(dir: &Path, name: &str, wav: &[u8], consent: bool) -> anyhow::Result<
 /// id は登録済みのものだけ受ける (パスに使うので)
 pub fn delete(dir: &Path, id: &str) -> anyhow::Result<()> {
     if !list(dir).iter().any(|v| v.id == id) {
-        bail!("reference voice not found");
+        bail!(coded(Code::RefNotFound, "reference voice not found"));
     }
     std::fs::remove_file(dir.join(format!("{id}.json")))?;
     let _ = std::fs::remove_file(wav_path(dir, id));

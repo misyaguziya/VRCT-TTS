@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { appStateAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
 import { SpeechStateChip } from "../common/EngineChip.jsx";
 import { ErrorBox, Row, controls as c } from "../common/controls.jsx";
-import { localizeError } from "../../texts.js";
+import { errorText, localizeError } from "../../texts.js";
 import s from "./Settings.module.css";
 
 // speech.rs の ZIP / QWEN / IRODORI と同じ値 (表示用)
@@ -28,7 +28,7 @@ export const LocalTts = () => {
         try {
             await invoke(cmd, args);
         } catch (e) {
-            setError(`${e}`);
+            setError(e);
         }
     };
     const unavailable = speech.engines.find((e) => e.state === "unavailable");
@@ -42,7 +42,7 @@ export const LocalTts = () => {
             <p className={c.muted}>{T.speech_fallback_note}</p>
             <p className={c.muted}>{T.gpu}: {speech.gpu ?? T.gpu_none}</p>
             {unavailable?.message && (
-                <div className={c.error} title={unavailable.message}>
+                <div className={c.error} title={errorText(unavailable.message)}>
                     {T.speech_state.unavailable}: {localizeError(unavailable.message, T)}
                 </div>
             )}
@@ -76,7 +76,7 @@ const SpeechModel = ({ model, engine, runtimeInstalled, run }) => {
             {st === "error" && <ErrorBox message={engine.message} alert={false} />}
             {/* 準備OK でも参照声の読み込み失敗などの警告が入ることがある */}
             {!["error", "unavailable"].includes(st) && engine.message && (
-                <p className={c.warning} title={engine.message}>{localizeError(engine.message, T)}</p>
+                <p className={c.warning} title={errorText(engine.message)}>{localizeError(engine.message, T)}</p>
             )}
             {downloading && progress && (
                 <div className={s.progress}>
@@ -124,7 +124,7 @@ export const RefVoices = () => {
             setVoices(await f());
             return true;
         } catch (e) {
-            setError(`${e}`);
+            setError(e);
             return false;
         } finally {
             setBusy(false);

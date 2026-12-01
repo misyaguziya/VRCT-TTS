@@ -14,6 +14,7 @@ use voicevox_core::StyleId;
 use voicevox_core::blocking::{Onnxruntime, OpenJtalk, Synthesizer, VoiceModelFile};
 
 use crate::audio::Clip;
+use crate::error::{Code, coded};
 use crate::{AppState, EngineState, Status, lock};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,7 +75,7 @@ pub fn spawn(app: AppHandle, dir: PathBuf, cmds: Receiver<Cmd>, models: Arc<Mute
         let st = app.state::<AppState>();
         // ここまで panic が上がってきたら以降の合成は誰もしない: engine を error にして知らせる
         if let Err(p) = catch_unwind(AssertUnwindSafe(|| worker(&st, &dir, cmds, &models))) {
-            st.set_engine(EngineState::Error, Some(format!("tts thread died: {}", panic_message(&*p))));
+            st.set_engine(EngineState::Error, Some(coded(Code::ThreadStopped, format!("tts thread died: {}", panic_message(&*p))).into()));
         }
     };
     std::thread::Builder::new().name("tts".into()).spawn(run).expect("spawn tts thread");
@@ -85,7 +86,7 @@ fn worker(st: &AppState, dir: &Path, cmds: Receiver<Cmd>, models: &Mutex<Vec<Voi
         if !crate::models::is_installed(dir) {
             lock(models).clear();
             st.set_engine(EngineState::NotInstalled, None);
-            return Err(anyhow!("voicevox is not installed"));
+            return Err(coded(Code::EngineNotReady, "voicevox is not installed").into());
         }
         st.set_engine(EngineState::Loading, None);
         let synth = load(dir).map(|(s, m)| {
@@ -97,7 +98,7 @@ fn worker(st: &AppState, dir: &Path, cmds: Receiver<Cmd>, models: &Mutex<Vec<Voi
         });
         match &synth {
             Ok(_) => st.set_engine(EngineState::Ready, None),
-            Err(e) => st.set_engine(EngineState::Error, Some(format!("{e:#}"))),
+            Err(e) => st.set_engine(EngineState::Error, Some(format!("{e:#}").into())),
         }
         synth
     };
@@ -126,7 +127,7 @@ fn worker(st: &AppState, dir: &Path, cmds: Receiver<Cmd>, models: &Mutex<Vec<Voi
         if let Err(e) = r {
             // 途中の文で失敗したら、もう再生キューに入った前の文も止める
             job.cancel.store(true, Ordering::Relaxed);
-            st.set_status(job.log_id, Status::Error, Some(format!("{e:#}")));
+            st.set_status(job.log_id, Status::Error, Some(e.into()));
         }
     }
 }
@@ -203,7 +204,7 @@ fn run_job(st: &AppState, synth: Result<&Synthesizer<OpenJtalk>, &anyhow::Error>
         }
         let (rate, pcm) = match &job.speaker {
             Speaker::Voicevox(id) => {
-                let synth = synth.map_err(|e| anyhow!("engine not ready: {e:#}"))?;
+                let synth = synth.map_err(|e| coded(Code::EngineNotReady, format!("engine not ready: {e:#}")))?;
                 let mut query = synth.create_audio_query(s, StyleId(*id))?;
                 query.speed_scale = speed;
                 decode_wav(&synth.synthesis(&query, StyleId(*id)).perform()?)?

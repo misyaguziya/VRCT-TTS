@@ -3,7 +3,7 @@ import { useAtomValue } from "jotai";
 import {
     appStateAtom, errorAtom, routeName, useCall, useDeleteRoute, useDevices, useOpenSettings, useSaveRoute, useT, voiceModelsAtom,
 } from "../../store.js";
-import { localizeError } from "../../texts.js";
+import { errorText, localizeError } from "../../texts.js";
 import { TitleBar } from "../common/TitleBar.jsx";
 import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
@@ -174,15 +174,11 @@ const AddRoute = ({ routes }) => {
     );
 };
 
-/**
- * ログの種別チップ。LogItem に発話の種別が無いので、ルートの types が1つならそれ、複数ならルート名で出す。
- * ponytail: 推定。複数 types のルートでも種別を出したくなったら Rust の LogItem に msgType を足す。
- */
-const logChip = (routeId, routes, T) => {
-    const r = routes.find((x) => x.id === routeId);
-    if (!r) return { text: T.log_deleted_route, cls: s.chip_other };
-    const type = r.types.length === 1 ? r.types[0] : undefined;
-    return type ? { text: T.log_chip[type], cls: s[`chip_${type}`] } : { text: routeName(r, T), cls: s.chip_other };
+/** ログのチップ: VRCT の発話は種別 (LogItem.msgType)、手入力・試聴はルート名 */
+const logChip = (item, routes, T) => {
+    if (item.msgType) return { text: T.log_chip[item.msgType], cls: s[`chip_${item.msgType}`] };
+    const r = routes.find((x) => x.id === item.routeId);
+    return r ? { text: routeName(r, T), cls: s.chip_other } : { text: T.log_deleted_route, cls: s.chip_other };
 };
 
 /** 未完了 (待機・合成中・再生中) を古い順に上へ、終わったものを新しい順に下へ */
@@ -201,13 +197,13 @@ const LogList = ({ log, routes }) => {
             <ul className={s.log} aria-live="polite">
                 {log.length === 0 && <li className={s.log_empty}>{T.log_empty}</li>}
                 {[...active, ...finished].map((i) => {
-                    const ch = logChip(i.routeId, routes, T);
+                    const ch = logChip(i, routes, T);
                     return (
                         <li key={i.id} className={i.status === "playing" ? s.item_playing : s.item}>
                             <span className={`${s.chip} ${ch.cls}`}>{ch.text}</span>
                             <span className={s.item_body}>
                                 <span className={active.includes(i) ? s.item_text : s.item_text_done}>{i.text}</span>
-                                {i.error && <span className={s.item_error} title={i.error}>{localizeError(i.error, T)}</span>}
+                                {i.error && <span className={s.item_error} title={errorText(i.error)}>{localizeError(i.error, T)}</span>}
                             </span>
                             {i.status === "playing" && <span className={s.level} aria-hidden="true"><i /><i /><i /></span>}
                             <span className={i.status === "error" ? s.status_error : s.status}>{T.status[i.status]}</span>

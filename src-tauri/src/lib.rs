@@ -1,6 +1,7 @@
 mod audio;
 mod config;
 mod dict;
+mod error;
 mod google;
 mod models;
 mod router;
@@ -20,7 +21,8 @@ use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use audio::{Device, Players};
-use config::{Config, Route, Voice};
+use config::{Config, MsgType, Route, Voice};
+use error::{AppError, Code, coded, coded_arg};
 use tts::{Cmd, Job, Speaker, VoiceModel};
 use voices::RefVoice;
 
@@ -65,7 +67,7 @@ pub enum EngineState {
 pub struct Engine {
     state: EngineState,
     #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<String>,
+    message: Option<AppError>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,10 +92,13 @@ impl Status {
 pub struct LogItem {
     id: u64,
     route_id: String,
+    /// VRCT の発話の種別。手入力・試聴は None
+    #[serde(skip_serializing_if = "Option::is_none")]
+    msg_type: Option<MsgType>,
     text: String,
     status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
+    error: Option<AppError>,
 }
 
 #[derive(Serialize)]
@@ -147,14 +152,14 @@ impl AppState {
         let _ = self.app.emit("connection", c);
     }
 
-    fn set_engine(&self, state: EngineState, message: Option<String>) {
+    fn set_engine(&self, state: EngineState, message: Option<AppError>) {
         let e = Engine { state, message };
         *lock(&self.engine) = e.clone();
         let _ = self.app.emit("engine", e);
     }
 
     /// 終了状態 (done/skipped/error) になった項目は以後更新しない
-    fn set_status(&self, id: u64, status: Status, error: Option<String>) {
+    fn set_status(&self, id: u64, status: Status, error: Option<AppError>) {
         let mut log = lock(&self.log);
         let Some(item) = log.iter_mut().find(|i| i.id == id) else { return };
         if item.status.is_terminal() {
@@ -174,15 +179,15 @@ impl AppState {
         let routes = lock(&self.config).routes.clone();
         for pick in router::route(raw, &routes) {
             if let Some(r) = routes.iter().find(|r| r.id == pick.route_id) {
-                self.enqueue(r, pick.text, &pick.lang);
+                self.enqueue(r, pick.text, &pick.lang, Some(pick.kind));
             }
         }
     }
 
-    /// `lang` は VRCT の言語名。空 (手入力など) は日本語扱い。
-    fn enqueue(&self, route: &Route, text: String, lang: &str) {
+    /// `lang` は VRCT の言語名。空 (手入力など) は日本語扱い。`msg_type` は手入力・試聴なら None
+    fn enqueue(&self, route: &Route, text: String, lang: &str, msg_type: Option<MsgType>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let item = LogItem { id, route_id: route.id.clone(), text: text.clone(), status: Status::Queued, error: None };
+        let item = LogItem { id, route_id: route.id.clone(), msg_type, text: text.clone(), status: Status::Queued, error: None };
         // 取り消しフラグは log に出る前に登録しておく (直後の stop_all / skip で取りこぼさない)
         let cancel = Arc::new(AtomicBool::new(false));
         lock(&self.cancels).insert(id, cancel.clone());
@@ -208,7 +213,7 @@ impl AppState {
         // 日本語はルートの声、日本語以外は Qwen (導入済みで準備できていれば) か Google (speech::choose)。
         // 読み込んでいない speech のモデルはここで読み込みを始め、準備できるまでは Google で読む
         let Some(speaker) = speech::choose(&route.voice, lang, |m| self.speech.usable(m)) else {
-            return self.set_status(id, Status::Error, Some(format!("unsupported language: {lang}")));
+            return self.set_status(id, Status::Error, Some(coded_arg(Code::UnsupportedLanguage, lang, format!("unsupported language: {lang}")).into()));
         };
         // 削除した参照声 (読み込み済みのモデルには残っているので、ここで止める)
         if let Speaker::Speech(v) = &speaker
@@ -216,7 +221,7 @@ impl AppState {
             && v.voice != "none"
             && !voices::list(&self.voices_dir).iter().any(|r| r.id == v.voice)
         {
-            return self.set_status(id, Status::Error, Some("reference voice not found".into()));
+            return self.set_status(id, Status::Error, Some(coded(Code::RefNotFound, "reference voice not found").into()));
         }
         #[cfg(debug_assertions)]
         eprintln!("log #{id} speaker {speaker:?}");
@@ -230,7 +235,7 @@ impl AppState {
             cancel,
         };
         if self.tts.send(Cmd::Synth(job)).is_err() {
-            self.set_status(id, Status::Error, Some("tts thread stopped".into()));
+            self.set_status(id, Status::Error, Some(coded(Code::ThreadStopped, "tts thread stopped").into()));
         }
     }
 
@@ -261,12 +266,12 @@ impl AppState {
         out
     }
 
-    fn save_config(&self, f: impl FnOnce(&mut Config)) -> Result<(), String> {
+    fn save_config(&self, f: impl FnOnce(&mut Config)) -> Result<(), AppError> {
         let mut c = lock(&self.config);
         let mut next = c.clone();
         f(&mut next);
         let path = self.config_path.as_ref().ok_or("config.json could not be read at startup; not saving to avoid overwriting it")?;
-        next.save(path).map_err(|e| format!("{e:#}"))?;
+        next.save(path)?;
         *c = next;
         Ok(())
     }
@@ -299,16 +304,16 @@ fn get_state(st: State<'_, AppState>) -> AppSnapshot {
 /// デバイス列挙・ファイル IO を伴う処理は同期 command (メインスレッド) で動かさない
 async fn blocking<T: Send + 'static>(
     app: AppHandle,
-    f: impl FnOnce(&AppState) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>())).await.map_err(|e| e.to_string())?
+    f: impl FnOnce(&AppState) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>())).await.map_err(|e| AppError::from(e.to_string()))?
 }
 
 #[tauri::command]
-async fn set_connection(app: AppHandle, url: String, token: Option<String>) -> Result<(), String> {
+async fn set_connection(app: AppHandle, url: String, token: Option<String>) -> Result<(), AppError> {
     // TLS の feature を入れていないので ws:// のみ (VRCT はローカルの ws://)
     if !url.trim().starts_with("ws://") {
-        return Err("url must start with ws://".into());
+        return Err(coded(Code::UrlWs, "url must start with ws://").into());
     }
     // URL に貼られた ?token= は設定の token として保存し、URL からは外す (表示に token を出さない)
     let (url, url_token) = ws::split_token(url.trim());
@@ -340,13 +345,13 @@ fn disconnect(st: State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn list_devices(app: AppHandle) -> Result<Vec<Device>, String> {
-    blocking(app, |_| audio::list_devices().map_err(|e| format!("{e:#}"))).await
+async fn list_devices(app: AppHandle) -> Result<Vec<Device>, AppError> {
+    blocking(app, |_| audio::list_devices().map_err(AppError::from)).await
 }
 
 /// トーク用 VVM 全部 (未インストール含む)。README が取れなければ読み込み済みのみ。
 #[tauri::command]
-async fn list_voice_models(app: AppHandle) -> Result<Vec<VoiceModel>, String> {
+async fn list_voice_models(app: AppHandle) -> Result<Vec<VoiceModel>, AppError> {
     let st = app.state::<AppState>();
     let loaded = lock(&st.voice_models).clone();
     Ok(models::list(&st.vv_dir, loaded).await)
@@ -354,13 +359,13 @@ async fn list_voice_models(app: AppHandle) -> Result<Vec<VoiceModel>, String> {
 
 /// 足りないエンジン一式と指定 VVM を DL し、終わったら (失敗しても) エンジンを読み直す
 #[tauri::command]
-async fn download_voice_models(app: AppHandle, vvms: Vec<String>) -> Result<(), String> {
+async fn download_voice_models(app: AppHandle, vvms: Vec<String>) -> Result<(), AppError> {
     let st = app.state::<AppState>();
     if st.downloading.swap(true, Ordering::SeqCst) {
-        return Err("download already running".into());
+        return Err(coded(Code::DownloadRunning, "download already running").into());
     }
     st.set_engine(EngineState::Downloading, None);
-    let r = models::download(&app, &st.vv_dir, &vvms).await.map_err(|e| format!("{e:#}"));
+    let r = models::download(&app, &st.vv_dir, &vvms).await.map_err(AppError::from);
     st.downloading.store(false, Ordering::SeqCst);
     let _ = st.tts.send(Cmd::Reload);
     r
@@ -372,21 +377,21 @@ fn reload_engine(st: State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn get_terms(app: AppHandle) -> Result<models::Terms, String> {
-    models::terms(&app.state::<AppState>().vv_dir).await.map_err(|e| format!("{e:#}"))
+async fn get_terms(app: AppHandle) -> Result<models::Terms, AppError> {
+    models::terms(&app.state::<AppState>().vv_dir).await.map_err(AppError::from)
 }
 
 /// 規約などの外部リンクを既定のブラウザで開く (https のみ)
 #[tauri::command]
-fn open_url(url: String) -> Result<(), String> {
+fn open_url(url: String) -> Result<(), AppError> {
     if !url.starts_with("https://") || url.chars().any(char::is_whitespace) {
         return Err("only https URLs".into());
     }
-    std::process::Command::new("explorer").arg(&url).spawn().map(drop).map_err(|e| e.to_string())
+    std::process::Command::new("explorer").arg(&url).spawn().map(drop).map_err(|e| e.to_string().into())
 }
 
 #[tauri::command]
-async fn save_route(app: AppHandle, route: Route) -> Result<(), String> {
+async fn save_route(app: AppHandle, route: Route) -> Result<(), AppError> {
     if route.id.is_empty() {
         return Err("route.id is empty".into());
     }
@@ -395,7 +400,7 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), String> {
     route.speed = route.speed.clamp(0.5, 2.0);
     if let Voice::Speech { model, voice, instructions } = &mut route.voice {
         if *model == speech::Model::Qwen && !speech::QWEN_SPEAKERS.contains(&voice.as_str()) {
-            return Err(format!("unknown Qwen3-TTS speaker {voice}"));
+            return Err(format!("unknown Qwen3-TTS speaker {voice}").into());
         }
         // Irodori の instructions は 512 トークンまで
         if let Some(s) = instructions {
@@ -414,7 +419,7 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn delete_route(app: AppHandle, id: String) -> Result<(), String> {
+async fn delete_route(app: AppHandle, id: String) -> Result<(), AppError> {
     blocking(app, move |st| {
         st.save_config(|c| c.routes.retain(|r| r.id != id))?;
         st.speech.sync();
@@ -425,14 +430,14 @@ async fn delete_route(app: AppHandle, id: String) -> Result<(), String> {
 
 /// speech.dll が無ければそれも DL し (LICENSE 本文は内蔵のものを書き出す)、指定モデルを DL する。終わったら (失敗しても) 導入状態を調べ直す
 #[tauri::command]
-async fn download_speech_model(app: AppHandle, model: speech::Model) -> Result<(), String> {
+async fn download_speech_model(app: AppHandle, model: speech::Model) -> Result<(), AppError> {
     let st = app.state::<AppState>();
     if st.speech.downloading.swap(true, Ordering::SeqCst) {
-        return Err("download already running".into());
+        return Err(coded(Code::DownloadRunning, "download already running").into());
     }
     st.speech.cancel_download.store(false, Ordering::SeqCst);
     st.speech.set_downloading(model, true);
-    let r = speech::download(&app, model).await.map_err(|e| format!("{e:#}"));
+    let r = speech::download(&app, model).await.map_err(AppError::from);
     st.speech.set_downloading(model, false);
     st.speech.downloading.store(false, Ordering::SeqCst);
     blocking(app.clone(), |st| {
@@ -455,14 +460,14 @@ fn cancel_speech_download(st: State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn delete_speech_model(app: AppHandle, model: speech::Model) -> Result<(), String> {
-    blocking(app, move |st| st.speech.delete_model(model).map_err(|e| format!("{e:#}")))
+async fn delete_speech_model(app: AppHandle, model: speech::Model) -> Result<(), AppError> {
+    blocking(app, move |st| st.speech.delete_model(model).map_err(AppError::from))
     .await
 }
 
 /// ロード失敗からの再試行 (speech.dll の読み直しも)
 #[tauri::command]
-async fn reload_speech(app: AppHandle) -> Result<(), String> {
+async fn reload_speech(app: AppHandle) -> Result<(), AppError> {
     blocking(app, |st| {
         st.speech.reload();
         Ok(())
@@ -471,31 +476,31 @@ async fn reload_speech(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn list_reference_voices(app: AppHandle) -> Result<Vec<RefVoice>, String> {
+async fn list_reference_voices(app: AppHandle) -> Result<Vec<RefVoice>, AppError> {
     blocking(app, |st| Ok(voices::list(&st.voices_dir))).await
 }
 
 /// 参照声の登録。body = WAV のバイト列 (JSON の配列にすると数十 MB になるので raw で受ける)、
 /// header `x-name` = 名前 (encodeURIComponent)、`x-consent: 1` = 「自分の声、または本人の許可がある声です」に同意
 #[tauri::command]
-async fn add_reference_voice(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Vec<RefVoice>, String> {
+async fn add_reference_voice(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Vec<RefVoice>, AppError> {
     let tauri::ipc::InvokeBody::Raw(wav) = request.body() else {
-        return Err("expected WAV bytes".into());
+        return Err(coded(Code::WavInvalid, "expected WAV bytes").into());
     };
     // 複製する前に大きさだけ見る (中身の検証は voices::add)
     if wav.len() > voices::MAX_BYTES {
-        return Err(format!("the file is larger than {} MB", voices::MAX_BYTES / 1024 / 1024));
+        return Err(coded(Code::WavLarge, format!("the file is larger than {} MB", voices::MAX_BYTES / 1024 / 1024)).into());
     }
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let name = voices::percent_decode(&header("x-name")).ok_or("bad name")?;
     let consent = header("x-consent") == "1";
     let wav = wav.clone();
     blocking(app, move |st| {
-        let v = voices::add(&st.voices_dir, &name, &wav, consent).map_err(|e| format!("{e:#}"))?;
+        let v = voices::add(&st.voices_dir, &name, &wav, consent)?;
         // 読み込み中の Irodori で読めない WAV なら登録しない
         if let Err(e) = st.speech.add_voice(&v.id, &voices::wav_path(&st.voices_dir, &v.id)) {
             let _ = voices::delete(&st.voices_dir, &v.id);
-            return Err(format!("{e:#}"));
+            return Err(e.into());
         }
         Ok(voices::list(&st.voices_dir))
     })
@@ -503,9 +508,9 @@ async fn add_reference_voice(app: AppHandle, request: tauri::ipc::Request<'_>) -
 }
 
 #[tauri::command]
-async fn delete_reference_voice(app: AppHandle, id: String) -> Result<Vec<RefVoice>, String> {
+async fn delete_reference_voice(app: AppHandle, id: String) -> Result<Vec<RefVoice>, AppError> {
     blocking(app, move |st| {
-        voices::delete(&st.voices_dir, &id).map_err(|e| format!("{e:#}"))?;
+        voices::delete(&st.voices_dir, &id)?;
         Ok(voices::list(&st.voices_dir))
     })
     .await
@@ -513,7 +518,7 @@ async fn delete_reference_voice(app: AppHandle, id: String) -> Result<Vec<RefVoi
 
 /// `preview` = 試聴: ルートの声で既定デバイスへ出す (ボイチェンの仮想マイクへは流さない)
 #[tauri::command]
-fn speak(st: State<'_, AppState>, text: String, route_id: String, preview: Option<bool>) -> Result<(), String> {
+fn speak(st: State<'_, AppState>, text: String, route_id: String, preview: Option<bool>) -> Result<(), AppError> {
     let route = lock(&st.config).routes.iter().find(|r| r.id == route_id).cloned();
     let mut route = route.ok_or_else(|| format!("unknown route {route_id}"))?;
     if preview == Some(true) {
@@ -521,7 +526,7 @@ fn speak(st: State<'_, AppState>, text: String, route_id: String, preview: Optio
     }
     let text = text.trim().to_owned();
     if !text.is_empty() {
-        st.enqueue(&route, text, "");
+        st.enqueue(&route, text, "", None);
     }
     Ok(())
 }
@@ -544,14 +549,14 @@ fn stop_all(st: State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn test_tone(app: AppHandle, device_id: String) -> Result<(), String> {
-    blocking(app, move |st| st.players.play(&device_id, audio::tone()).map_err(|e| format!("{e:#}"))).await
+async fn test_tone(app: AppHandle, device_id: String) -> Result<(), AppError> {
+    blocking(app, move |st| st.players.play(&device_id, audio::tone()).map_err(AppError::from)).await
 }
 
 #[tauri::command]
-async fn set_language(app: AppHandle, language: String) -> Result<(), String> {
+async fn set_language(app: AppHandle, language: String) -> Result<(), AppError> {
     if !LANGUAGES.contains(&language.as_str()) {
-        return Err(format!("unknown language {language}"));
+        return Err(format!("unknown language {language}").into());
     }
     blocking(app, |st| st.save_config(|c| c.language = language)).await
 }
@@ -562,12 +567,12 @@ fn get_dict(st: State<'_, AppState>) -> Vec<dict::Word> {
 }
 
 /// 辞書を書き換えて保存し、エンジンに適用する。新しい一覧を返す
-fn edit_dict(st: &AppState, f: impl FnOnce(&mut Vec<dict::Word>) -> Result<(), String>) -> Result<Vec<dict::Word>, String> {
+fn edit_dict(st: &AppState, f: impl FnOnce(&mut Vec<dict::Word>) -> Result<(), AppError>) -> Result<Vec<dict::Word>, AppError> {
     let path = st.dict_path.as_ref().ok_or("user_dict.json could not be read at startup; not saving to avoid overwriting it")?;
     let mut words = lock(&st.dict);
     let mut next = words.clone();
     f(&mut next)?;
-    dict::save(path, &next).map_err(|e| format!("{e:#}"))?;
+    dict::save(path, &next)?;
     *words = next.clone();
     drop(words);
     let _ = st.tts.send(Cmd::ApplyDict);
@@ -576,8 +581,8 @@ fn edit_dict(st: &AppState, f: impl FnOnce(&mut Vec<dict::Word>) -> Result<(), S
 
 /// `index` が None なら追加、あればその単語を置き換える
 #[tauri::command]
-async fn save_dict_word(app: AppHandle, index: Option<usize>, word: dict::Word) -> Result<Vec<dict::Word>, String> {
-    word.to_core().map_err(|e| format!("{e:#}"))?;
+async fn save_dict_word(app: AppHandle, index: Option<usize>, word: dict::Word) -> Result<Vec<dict::Word>, AppError> {
+    word.to_core()?;
     let word = dict::Word { surface: word.surface.trim().to_owned(), pronunciation: word.pronunciation.trim().to_owned(), ..word };
     blocking(app, move |st| {
         edit_dict(st, |words| {
@@ -592,7 +597,7 @@ async fn save_dict_word(app: AppHandle, index: Option<usize>, word: dict::Word) 
 }
 
 #[tauri::command]
-async fn delete_dict_word(app: AppHandle, index: usize) -> Result<Vec<dict::Word>, String> {
+async fn delete_dict_word(app: AppHandle, index: usize) -> Result<Vec<dict::Word>, AppError> {
     blocking(app, move |st| {
         edit_dict(st, |words| {
             if index >= words.len() {

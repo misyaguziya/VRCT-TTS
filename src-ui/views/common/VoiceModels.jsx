@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { appStateAtom, progressAtom, useT, voiceModelsAtom } from "../../store.js";
 import { ErrorBox, controls as c } from "./controls.jsx";
+import { localizeError } from "../../texts.js";
 import s from "./VoiceModels.module.css";
 
 // onnxruntime 4.65MB + open_jtalk 辞書 23.6MB (models.rs の ORT / DICT)
@@ -48,7 +49,7 @@ export const VoiceModels = ({ onDone, initial = [], downloadLabel }) => {
             setSelected(new Set());
             onDone?.();
         } catch (e) {
-            setError(String(e));
+            setError(e);
         } finally {
             setBusy(false);
         }
@@ -112,7 +113,7 @@ const Terms = ({ agreed, setAgreed, disabled }) => {
     const T = useT();
     const [terms, setTerms] = useState(null);
     useEffect(() => {
-        invoke("get_terms").then(setTerms).catch((e) => setTerms({ error: String(e) }));
+        invoke("get_terms").then(setTerms).catch((e) => setTerms({ error: e }));
     }, []);
     const items = [
         ["models", T.terms_models, terms?.models],
@@ -124,7 +125,7 @@ const Terms = ({ agreed, setAgreed, disabled }) => {
                 <div key={key} className={s.term}>
                     <details>
                         <summary className={s.summary}>{name} — {T.show_terms}</summary>
-                        <pre className={s.terms_text} tabIndex={0}>{text ?? terms?.error ?? T.terms_loading}</pre>
+                        <pre className={s.terms_text} tabIndex={0}>{text ?? localizeError(terms?.error, T) ?? T.terms_loading}</pre>
                     </details>
                     <div className={s.term_row}>
                         <label className={c.check}>

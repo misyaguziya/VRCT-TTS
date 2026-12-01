@@ -14,6 +14,7 @@ use cpal::{FromSample, SizedSample};
 use rubato::{Fft, FixedSync, Resampler};
 use serde::Serialize;
 
+use crate::error::{AppError, Code, coded};
 use crate::lock;
 
 #[derive(Serialize, Clone)]
@@ -73,7 +74,7 @@ pub enum PlayEvent {
     Started(u64),
     Finished(u64),
     /// デバイス切断・変換失敗などで最後まで鳴らせなかった
-    Failed(u64, String),
+    Failed(u64, AppError),
 }
 
 type OnEvent = Arc<dyn Fn(PlayEvent) + Send + Sync>;
@@ -137,7 +138,7 @@ impl Players {
             // 並行して別スレッドが先に作った。こちらは閉じる
             let _ = tx.send(Msg::Broken("superseded".into()));
         }
-        target.send(msg).map_err(|_| anyhow!("audio thread for {device_id:?} stopped"))
+        target.send(msg).map_err(|_| coded(Code::OutputStopped, format!("audio thread for {device_id:?} stopped")).into())
     }
 }
 
@@ -146,8 +147,8 @@ fn open_device(id: &str) -> anyhow::Result<cpal::Device> {
     if id.is_empty() {
         return host.default_output_device().context("no default output device");
     }
-    let id = id.parse::<cpal::DeviceId>().map_err(|e| anyhow!("bad device id {id}: {e:?}"))?;
-    host.device_by_id(&id).with_context(|| format!("device not found: {id}"))
+    let id = id.parse::<cpal::DeviceId>().map_err(|e| coded(Code::DeviceNotFound, format!("bad device id {id}: {e:?}")))?;
+    host.device_by_id(&id).ok_or_else(|| coded(Code::DeviceNotFound, format!("device not found: {id}")).into())
 }
 
 fn spawn_player(device_id: String, on_event: OnEvent, map: PlayerMap) -> anyhow::Result<(u64, Sender<Msg>)> {
@@ -164,7 +165,7 @@ fn spawn_player(device_id: String, on_event: OnEvent, map: PlayerMap) -> anyhow:
         if ready_tx.send(Ok(())).is_err() {
             return; // 呼び出し側がタイムアウトで諦めた
         }
-        let fail = |id: u64, why: String| {
+        let fail = |id: u64, why: AppError| {
             if id != 0 {
                 on_event(PlayEvent::Failed(id, why));
             }
@@ -179,7 +180,7 @@ fn spawn_player(device_id: String, on_event: OnEvent, map: PlayerMap) -> anyhow:
                         let log_id = if c.report { c.log_id } else { 0 };
                         lock(&queue).push_back(Seg { log_id, pcm, pos: 0, first: c.first, last: c.last, cancel: c.cancel });
                     }
-                    Err(e) if c.report => fail(c.log_id, format!("resample: {e:#}")),
+                    Err(e) if c.report => fail(c.log_id, format!("resample: {e:#}").into()),
                     Err(e) => eprintln!("[{device_id}] monitor resample: {e:#}"),
                 },
                 Msg::Event(e) => on_event(e),
@@ -196,7 +197,7 @@ fn spawn_player(device_id: String, on_event: OnEvent, map: PlayerMap) -> anyhow:
         }
         drop(stream);
         // 鳴らせなかった項目を error にする (LogItem が queued/playing のまま残らないように)
-        let why = format!("output stopped: {reason}");
+        let why = AppError::from(coded(Code::OutputStopped, format!("output stopped: {reason}")));
         let mut failed = HashSet::new();
         let mut fail_once = |id: u64| {
             if failed.insert(id) {
@@ -218,8 +219,8 @@ fn spawn_player(device_id: String, on_event: OnEvent, map: PlayerMap) -> anyhow:
     })?;
     match ready_rx.recv_timeout(OPEN_TIMEOUT) {
         Ok(r) => r.map(|()| (generation, tx)),
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(anyhow!("opening output device timed out")),
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(anyhow!("audio thread died")),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(coded(Code::DeviceTimeout, "opening output device timed out").into()),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(coded(Code::OutputStopped, "audio thread died").into()),
     }
 }
 

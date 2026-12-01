@@ -56,12 +56,15 @@ type Route = {
   speed: number;            // 0.5..2.0 (voicevox speedScale)
 };
 type Device = { id: string; name: string; isVirtual: boolean; sampleRate: number; isDefault: boolean };
-type LogItem = { id: number; routeId: string; text: string; status: "queued"|"synthesizing"|"playing"|"done"|"skipped"|"error"; error?: string };
+type LogItem = { id: number; routeId: string; msgType?: MsgType; text: string; status: "queued"|"synthesizing"|"playing"|"done"|"skipped"|"error"; error?: AppError };
+  // msgType = VRCT の発話の種別 (手入力・試聴は無し)
+type AppError = { code: string; message: string; arg?: string };
+  // code = error.rs の Code (snake_case、UI は texts.js の errors で表示言語に引く。未知・"unknown" は message)。message = 英語原文、arg = 埋める値 (言語名・声の名前)
 type Connection = { state: "disconnected"|"connecting"|"connected"|"reconnecting"|"forbidden"; url: string };
-type Engine = { state: "notInstalled"|"downloading"|"loading"|"ready"|"error"; message?: string };
+type Engine = { state: "notInstalled"|"downloading"|"loading"|"ready"|"error"; message?: AppError };
 type DictWord = { surface: string; pronunciation: string; accentType: number; priority: number }; // 読みはカタカナ、priority 0..10
 type SpeechEngine = { model: "qwen3-0.6b" | "irodori-mf";
-  state: "notInstalled"|"downloading"|"idle"|"loading"|"warming"|"ready"|"unavailable"|"error"; message?: string };
+  state: "notInstalled"|"downloading"|"idle"|"loading"|"warming"|"ready"|"unavailable"|"error"; message?: AppError };
 type SpeechInfo = { gpu?: string; runtimeInstalled: boolean; engines: SpeechEngine[]; qwenSpeakers: string[] };
 type RefVoice = { id: string; name: string; consentAt: number };  // consentAt = 同意した UNIX 秒
 type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
@@ -69,6 +72,7 @@ type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
 ```
 
 ## Tauri commands (invoke)
+エラーはすべて `AppError` で reject する (コードを付けたものは `error::coded()`、それ以外は code "unknown")。
 | command | 引数 → 戻り値 |
 |---|---|
 | `get_state` | → `{ connection, engine, routes, log, wsUrl, hasToken, credits: string[], language, speech: SpeechInfo }` (language 空 = UI が OS ロケールから ja/en) |

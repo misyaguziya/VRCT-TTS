@@ -3,9 +3,11 @@
 
 use std::time::Duration;
 
-use anyhow::{Context as _, anyhow, bail};
+use anyhow::{Context as _, bail};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::errors::Error as SymError;
+
+use crate::error::{Code, coded};
 
 /// VRCT の言語名 → Google の言語コード (旧 Python 版 vrct_languages.py と同じ表)
 const LANGS: &[(&str, &str)] = &[
@@ -128,14 +130,14 @@ pub fn fetch(text: &str, lang: &str) -> anyhow::Result<(u32, Vec<f32>)> {
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
             .build()?;
-        let resp = client.get(url(text, lang)).send().await.map_err(|e| anyhow!("Google TTS: network error: {e}"))?;
+        let resp = client.get(url(text, lang)).send().await.map_err(|e| coded(Code::Network, format!("Google TTS: network error: {e}")))?;
         match resp.status().as_u16() {
             200 => {}
-            429 => bail!("Google TTS: too many requests (HTTP 429). Wait a while and try again"),
-            400 | 404 => bail!("Google TTS: HTTP {} (language \"{lang}\" may be unsupported)", resp.status().as_u16()),
+            429 => bail!(coded(Code::TooManyRequests, "Google TTS: too many requests (HTTP 429). Wait a while and try again")),
+            400 | 404 => bail!(coded(Code::GoogleLang, format!("Google TTS: HTTP {} (language \"{lang}\" may be unsupported)", resp.status().as_u16()))),
             s => bail!("Google TTS: HTTP {s}"),
         }
-        resp.bytes().await.map_err(|e| anyhow!("Google TTS: network error: {e}"))
+        Ok(resp.bytes().await.map_err(|e| coded(Code::Network, format!("Google TTS: network error: {e}")))?)
     })?;
     decode_mp3(mp3.to_vec()).context("Google TTS: mp3 decode")
 }

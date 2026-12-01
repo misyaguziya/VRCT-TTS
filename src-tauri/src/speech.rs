@@ -18,6 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::config::{Route, Voice};
+use crate::error::{AppError, Code, coded, coded_arg};
 use crate::models::{self, Asset};
 use crate::tts::Speaker;
 use crate::{AppState, lock};
@@ -323,13 +324,13 @@ unsafe extern "C" fn on_audio(p: *const f32, n: usize, user: *mut c_void) -> c_i
 }
 
 /// speech.dll を読み、C API 4.x と GPU (Vulkan) があることを確かめる → (Api, GPU 名)
-fn open_lib(dll: &Path) -> Result<(Arc<Api>, String), String> {
+fn open_lib(dll: &Path) -> Result<(Arc<Api>, String), AppError> {
     // Safety: SHA-256 を確かめた speech.dll v0.11.3 (C API 4.3) で、関数の型は speech.h に合わせてある
     let api = unsafe { Api::open(dll) }
-        .map_err(|e| format!("speech.dll could not be loaded; the GPU driver (Vulkan runtime) may be missing: {e}"))?;
+        .map_err(|e| coded(Code::DllLoad, format!("speech.dll could not be loaded; the GPU driver (Vulkan runtime) may be missing: {e}")))?;
     let major = unsafe { (api.speech_api_version_major)() };
     if major != 4 {
-        return Err(format!("speech.dll C API {major}.x is not supported (expected 4.x)"));
+        return Err(coded(Code::DllApi, format!("speech.dll C API {major}.x is not supported (expected 4.x)")).into());
     }
     // ponytail: 最初のデバイス列挙は speech.cpp が環境変数を設定する (他スレッドの環境変数読み出しと競合しうる)。
     // 問題が出たら起動直後の他スレッドが動く前に済ませる。
@@ -338,7 +339,7 @@ fn open_lib(dll: &Path) -> Result<(Arc<Api>, String), String> {
         let ok = unsafe { (api.speech_device_get_kind)(i, &mut kind) } == 0;
         (ok && (kind == DEVICE_GPU || kind == DEVICE_IGPU)).then(|| cstr(unsafe { (api.speech_device_description)(i) }))
     });
-    let gpu = gpu.ok_or("no GPU (Vulkan) found; local TTS needs a GPU")?;
+    let gpu = gpu.ok_or_else(|| coded(Code::NoGpu, "no GPU (Vulkan) found; local TTS needs a GPU"))?;
     Ok((Arc::new(api), gpu))
 }
 
@@ -362,8 +363,9 @@ pub enum SpeechState {
 pub struct SpeechEngine {
     model: Model,
     state: SpeechState,
+    /// error / unavailable の理由、ready の警告 (読めなかった参照声)
     #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<String>,
+    message: Option<AppError>,
 }
 
 #[derive(Serialize, Clone)]
@@ -413,7 +415,7 @@ struct Slot {
     pinned: AtomicBool,
     last_used: Mutex<Instant>,
     /// ワーカーの状態 (導入済みで lib が使えるときに表に出る)
-    state: Mutex<(SpeechState, Option<String>)>,
+    state: Mutex<(SpeechState, Option<AppError>)>,
     running: Mutex<Option<Running>>,
 }
 
@@ -421,8 +423,8 @@ pub struct Speech {
     app: AppHandle,
     /// `<app_data>/speech`: speech.dll, LICENSE-*.txt, models/*.gguf
     dir: PathBuf,
-    /// Err = 使えない理由 (未導入なら "not installed")
-    lib: Mutex<Result<Arc<Api>, String>>,
+    /// Err = 使えない理由 (未導入なら not_installed)
+    lib: Mutex<Result<Arc<Api>, AppError>>,
     gpu: Mutex<Option<String>>,
     slots: [Slot; 2],
     /// config の読み出しから Load/Unload の送信までを1つずつ (古いルートで後から上書きしない)
@@ -467,7 +469,7 @@ impl Speech {
         Speech {
             app,
             dir: data_dir.join("speech"),
-            lib: Mutex::new(Err("not installed".into())),
+            lib: Mutex::new(Err(coded(Code::NotInstalled, "not installed").into())),
             gpu: Mutex::default(),
             slots,
             sync_lock: Mutex::default(),
@@ -511,7 +513,7 @@ impl Speech {
         let _ = self.app.emit("speech", self.info());
     }
 
-    fn set_state(&self, m: Model, state: SpeechState, message: Option<String>) {
+    fn set_state(&self, m: Model, state: SpeechState, message: Option<AppError>) {
         #[cfg(debug_assertions)]
         eprintln!("speech {m:?}: {state:?} {message:?}");
         *lock(&self.slots[m.idx()].state) = (state, message);
@@ -559,9 +561,9 @@ impl Speech {
             let r = if verified(&self.dll(), DLL_SIZE, DLL_SHA256) {
                 open_lib(&self.dll())
             } else if self.dll().is_file() {
-                Err("speech.dll is damaged; press Download in the Local TTS settings to get it again".into())
+                Err(coded(Code::DllDamaged, "speech.dll is damaged; press Download in the Local TTS settings to get it again").into())
             } else {
-                Err("speech.dll is missing; press Download in the Local TTS settings to get it again".into())
+                Err(coded(Code::DllMissing, "speech.dll is missing; press Download in the Local TTS settings to get it again").into())
             };
             *lock(&self.lib) = r.map(|(api, gpu)| {
                 *lock(&self.gpu) = Some(gpu);
@@ -621,8 +623,8 @@ impl Speech {
         let s = &self.slots[m.idx()];
         s.wanted.store(false, Ordering::SeqCst);
         let (ack, done) = channel();
-        s.tx.send(Cmd::Unload(Some(ack))).map_err(|_| anyhow!("speech thread stopped"))?;
-        done.recv().map_err(|_| anyhow!("speech thread stopped"))?;
+        s.tx.send(Cmd::Unload(Some(ack))).map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
+        done.recv().map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
         let path = self.model_path(m);
         let _ = std::fs::remove_file(marker(&path));
         if path.exists() {
@@ -648,17 +650,17 @@ impl Speech {
     ) -> anyhow::Result<Synthesized> {
         let (reply, rx) = channel();
         let job = Job { text: text.to_owned(), voice: voice.clone(), speed, log_id, cancel: cancel.clone(), reply };
-        self.slots[voice.model.idx()].tx.send(Cmd::Synth(job)).map_err(|_| anyhow!("speech thread stopped"))?;
+        self.slots[voice.model.idx()].tx.send(Cmd::Synth(job)).map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
         let deadline = Instant::now() + SYNTH_TIMEOUT;
         let r = loop {
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(r) => break r,
-                Err(RecvTimeoutError::Disconnected) => bail!("speech thread stopped"),
+                Err(RecvTimeoutError::Disconnected) => bail!(coded(Code::ThreadStopped, "speech thread stopped")),
                 // ワーカーはまだ合成中でも戻る (結果は捨てられる)
                 Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::Relaxed) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
                     self.cancel(log_id);
-                    bail!("local TTS did not finish in {} s (the GPU may be stuck)", SYNTH_TIMEOUT.as_secs());
+                    bail!(coded(Code::SpeechTimeout, format!("local TTS did not finish in {} s (the GPU may be stuck)", SYNTH_TIMEOUT.as_secs())));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -683,8 +685,8 @@ impl Speech {
     pub fn add_voice(&self, id: &str, path: &Path) -> anyhow::Result<()> {
         let (reply, rx) = channel();
         let cmd = Cmd::AddVoice { id: id.to_owned(), path: path.to_owned(), reply };
-        self.slots[Model::Irodori.idx()].tx.send(cmd).map_err(|_| anyhow!("speech thread stopped"))?;
-        rx.recv().map_err(|_| anyhow!("speech thread stopped"))?
+        self.slots[Model::Irodori.idx()].tx.send(cmd).map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
+        rx.recv().map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?
     }
 }
 
@@ -714,7 +716,7 @@ struct Loaded {
     /// 足した参照声の id (speech.cpp は同じ名前の2回目の voice_add をエラーにする)
     voices: HashSet<String>,
     /// ロード時に足せなかった参照声 (SpeechEngine.message に出す)
-    warning: Option<String>,
+    warning: Option<AppError>,
 }
 
 impl Drop for Loaded {
@@ -749,7 +751,7 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
                             sp.set_state(m, SpeechState::Ready, l.warning.clone());
                             loaded = Some(l);
                         }
-                        Err((state, e)) => sp.set_state(m, state, Some(format!("{e:#}"))),
+                        Err((state, e)) => sp.set_state(m, state, Some(e.into())),
                     }
                 }
                 Cmd::Unload(ack) => {
@@ -763,7 +765,7 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
                     let r = match &loaded {
                         _ if job.cancel.load(Ordering::Relaxed) => Ok(None),
                         Some(l) => synth(l, &job, &sp.slots[m.idx()].running).map(|o| o.map(|pcm| (l.rate, pcm))),
-                        None => Err(anyhow!("local TTS model is not loaded")),
+                        None => Err(coded(Code::SpeechNotLoaded, "local TTS model is not loaded").into()),
                     };
                     let _ = job.reply.send(r);
                 }
@@ -777,7 +779,7 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
     };
     if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
         let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned());
-        app.state::<AppState>().speech.set_state(m, SpeechState::Error, Some(format!("speech thread died: {msg:?}")));
+        app.state::<AppState>().speech.set_state(m, SpeechState::Error, Some(coded(Code::ThreadStopped, format!("speech thread died: {msg:?}")).into()));
     }
 }
 
@@ -808,14 +810,17 @@ fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded
     }
     let st = app.state::<AppState>();
     if m == Model::Irodori {
-        let failed: Vec<String> = crate::voices::list(&st.voices_dir)
+        let failed: Vec<(String, String)> = crate::voices::list(&st.voices_dir)
             .into_iter()
             .filter_map(|v| {
                 let e = voice_add(&mut l, &v.id, &crate::voices::wav_path(&st.voices_dir, &v.id)).err()?;
-                Some(format!("reference voice \"{}\" could not be loaded: {e:#}", v.name))
+                Some((v.name.clone(), format!("reference voice \"{}\" could not be loaded: {e:#}", v.name)))
             })
             .collect();
-        l.warning = (!failed.is_empty()).then(|| failed.join("; "));
+        if !failed.is_empty() {
+            let (names, messages): (Vec<_>, Vec<_>) = failed.into_iter().unzip();
+            l.warning = Some(coded_arg(Code::RefLoadFailed, names.join("、"), messages.join("; ")).into());
+        }
     }
     st.speech.set_state(m, SpeechState::Warming, None);
     let (text, voice, lang) = match m {

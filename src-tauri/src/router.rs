@@ -29,6 +29,8 @@ struct Lang {
 #[derive(Debug, PartialEq)]
 pub struct Pick {
     pub route_id: String,
+    /// 発話の種別 (LogItem.msgType)
+    pub kind: MsgType,
     pub text: String,
     /// VRCT の言語名 ("Japanese" 等)。不明なら空
     pub lang: String,
@@ -63,7 +65,7 @@ pub fn route(raw: &str, routes: &[Route]) -> Vec<Pick> {
                 }
             };
             let text: String = html_escape::decode_html_entities(text).trim().chars().take(MAX_CHARS).collect();
-            (!text.is_empty()).then(|| Pick { route_id: r.id.clone(), text, lang })
+            (!text.is_empty()).then(|| Pick { route_id: r.id.clone(), kind: msg.kind, text, lang })
         })
         .collect()
 }
@@ -81,12 +83,12 @@ mod tests {
             "src_languages":{"1":{"language":"Japanese","country":"Japan"}},"dst_languages":{"1":{"language":"English"}}}"#;
         assert_eq!(
             route(sent, &routes),
-            vec![Pick { route_id: "voice_changer".into(), text: "こんにちは & またね".into(), lang: "Japanese".into() }]
+            vec![Pick { route_id: "voice_changer".into(), kind: MsgType::Sent, text: "こんにちは & またね".into(), lang: "Japanese".into() }]
         );
 
         // reader: RECEIVED / translation[0]
         let recv = r#"{"type":"RECEIVED","message":"Hi","translation":["やあ"],"dst_languages":{"1":{"language":"Japanese"}}}"#;
-        assert_eq!(route(recv, &routes)[0].text, "やあ");
+        assert_eq!((route(recv, &routes)[0].text.as_str(), route(recv, &routes)[0].kind), ("やあ", MsgType::Received));
 
         // 訳が無い・無効ルート・未知 type・不正 JSON は何も読まない
         assert!(route(r#"{"type":"RECEIVED","message":"Hi","translation":[]}"#, &routes).is_empty());

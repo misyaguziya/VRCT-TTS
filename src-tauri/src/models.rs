@@ -14,6 +14,7 @@ use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use tauri::{AppHandle, Emitter};
 
+use crate::error::{Code, coded};
 use crate::lock;
 use crate::tts::{Character, Style, VoiceModel};
 
@@ -270,7 +271,7 @@ pub(crate) fn client() -> reqwest::Result<reqwest::Client> {
 
 pub(crate) fn verify(bytes: &[u8], sha256: &str) -> anyhow::Result<()> {
     let got: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
-    ensure!(got == sha256, "sha256 mismatch (expected {sha256}, got {got})");
+    ensure!(got == sha256, coded(Code::Checksum, format!("sha256 mismatch (expected {sha256}, got {got})")));
     Ok(())
 }
 
@@ -306,7 +307,7 @@ pub(crate) async fn fetch_inner(
     let _ = emit(0);
     while let Some(chunk) = resp.chunk().await? {
         if cancel.load(Ordering::Relaxed) {
-            bail!("{file}: cancelled");
+            bail!(coded(Code::Cancelled, format!("{file}: cancelled")));
         }
         done += chunk.len() as u64;
         if done > asset.size {
@@ -322,7 +323,7 @@ pub(crate) async fn fetch_inner(
     out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     let _ = emit(done);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    ensure!(done == asset.size && got == asset.sha256, "{file}: size/sha256 mismatch ({done} bytes, {got})");
+    ensure!(done == asset.size && got == asset.sha256, coded(Code::Checksum, format!("{file}: size/sha256 mismatch ({done} bytes, {got})")));
     Ok(())
 }
 

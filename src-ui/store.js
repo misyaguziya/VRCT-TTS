@@ -33,7 +33,7 @@ export const routeName = (route, T) =>
         ? T.route_names[route.id]
         : route.name;
 
-/** invoke してエラーを errorAtom に出す。失敗時は undefined を返す */
+/** invoke してエラー (Rust の `{ code, message }`) を errorAtom に出す。失敗時は undefined を返す */
 export const useCall = () => {
     const setError = useSetAtom(errorAtom);
     return useCallback(async (cmd, args) => {
@@ -41,7 +41,8 @@ export const useCall = () => {
             setError("");
             return await invoke(cmd, args);
         } catch (e) {
-            setError(`${cmd}: ${e}`);
+            // 原文 (title) にはどの command かを残す
+            setError(e?.code ? { ...e, message: `${cmd}: ${e.message}` } : `${cmd}: ${e}`);
         }
     }, [setError]);
 };

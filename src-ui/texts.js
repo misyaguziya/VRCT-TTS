@@ -13,53 +13,18 @@ export const LANGUAGES = [
 export const osLanguage = () => (navigator.language?.toLowerCase().startsWith("ja") ? "ja" : "en");
 
 /**
- * Rust (src-tauri/src) が返す英語のエラー文 → T.errors のキー。上から順に照合し、最初に一致したものを使う。
- * 捕捉グループ 1 は訳文の関数に渡す。Rust 側の文言を変えたらここも合わせる。
+ * Rust のエラー `{ code, message, arg? }` (src-tauri/src/error.rs の Code) を表示言語で。
+ * T.errors に無いコード (unknown 等) は英語の原文 (message)。文字列 (UI 側の文言) はそのまま
  */
-const ERROR_PATTERNS = [
-    [/device not found|bad device id/, "device_not_found"],
-    [/opening output device timed out/, "device_timeout"],
-    [/output stopped|audio thread .*stopped|audio thread died/, "output_stopped"],
-    [/too many requests/, "too_many_requests"],
-    [/Google TTS: network error/, "network"],
-    [/may be unsupported/, "google_lang"],
-    [/unsupported language: (.*)/, "unsupported_language"],
-    [/engine not ready|voicevox is not installed/, "engine_not_ready"],
-    [/local TTS model is not loaded/, "speech_not_loaded"],
-    [/local TTS did not finish in/, "speech_timeout"],
-    [/reference voice "([^"]*)" could not be loaded/, "ref_load_failed"],
-    [/(speech|tts) thread (stopped|died)/, "thread_stopped"],
-    [/no GPU \(Vulkan\) found/, "no_gpu"],
-    [/speech\.dll could not be loaded/, "dll_load"],
-    [/speech\.dll is missing/, "dll_missing"],
-    [/speech\.dll is damaged/, "dll_damaged"],
-    [/C API .* is not supported/, "dll_api"],
-    [/^not installed$/, "not_installed"],
-    [/reference voice not found/, "ref_not_found"],
-    [/download already running/, "download_running"],
-    [/: cancelled$/, "cancelled"],
-    [/sha256 mismatch/, "checksum"],
-    [/not a WAV file|expected WAV bytes/, "wav_invalid"],
-    [/unsupported WAV encoding/, "wav_encoding"],
-    [/too short \(/, "wav_short"],
-    [/longer than \d+ s/, "wav_long"],
-    [/the file is larger than/, "wav_large"],
-    [/consent is required/, "consent"],
-    [/url must start with ws:\/\//, "url_ws"],
-];
-
-/** 既知の英語エラーを表示言語に。知らないものは原文のまま */
-export const localizeError = (msg, T) => {
-    if (!msg) return msg;
-    for (const [re, key] of ERROR_PATTERNS) {
-        const m = re.exec(msg);
-        if (m) {
-            const t = T.errors[key];
-            return typeof t === "function" ? t(m[1] ?? "") : t;
-        }
-    }
-    return msg;
+export const localizeError = (err, T) => {
+    if (!err || typeof err === "string") return err;
+    const t = T.errors[err.code];
+    if (t === undefined) return err.message ?? String(err);
+    return typeof t === "function" ? t(err.arg ?? "") : t;
 };
+
+/** エラーの原文 (title に残す) */
+export const errorText = (err) => (typeof err === "string" ? err : err?.message);
 
 const ja = {
     app_name: "VRCT-TTS",
@@ -153,7 +118,7 @@ const ja = {
     save_connect: "保存して接続",
     disconnect: "切断",
 
-    voices_desc: "声 (音声モデル) は VVM ファイル単位でダウンロードします。1 つの VVM に複数のキャラクターが入っています。日本語以外の文は、ローカル TTS の Qwen3-TTS を導入していればそれで、無ければ Google の音声で読み上げます。",
+    voices_desc: "声 (音声モデル) は VVM ファイル単位でダウンロードします。1 つの VVM に複数のキャラクターが入っています。日本語以外の文は、ローカル TTS の Qwen3-TTS を導入していればそれで (準備ができるまでは Google)、無ければ Google の音声で読み上げます。",
     engine_status: "エンジンの状態",
     reload_engine: "読み直す",
     route_voices: "ルートごとの声",
@@ -222,7 +187,7 @@ const ja = {
     instructions: "声質の指定",
     instructions_placeholder: "例: 落ち着いた女性の声で、やわらかく読み上げてください。",
     speech_title: "ローカル TTS (speech.cpp・GPU)",
-    speech_desc: "GPU で動く音声合成モデルを追加できます。日本語以外の自然な読み上げ (Qwen3-TTS) や、VOICEVOX にない声・自分の声に似せた読み上げ (Irodori-TTS) に使います。モデルは使うルートがオンのときだけ読み込みます。",
+    speech_desc: "GPU で動く音声合成モデルを追加できます。日本語以外の自然な読み上げ (Qwen3-TTS) や、VOICEVOX にない声・自分の声に似せた読み上げ (Irodori-TTS) に使います。",
     speech_prefix: "ローカル TTS",
     speech_state: {
         notInstalled: "未インストール",
@@ -253,7 +218,7 @@ const ja = {
     ref_consented: (date) => `同意: ${date}`,
     ref_too_large: "ファイルが大きすぎます (50 MB まで)",
     credits_speech: "ローカル TTS (speech.cpp)",
-    credits_speech_desc: "ローカル TTS は次のソフトウェアとモデルを使っています。ライセンス本文はダウンロード時にアプリのデータフォルダ (speech/) に保存します。",
+    credits_speech_desc: "ローカル TTS は次のソフトウェアとモデルを使っています。ライセンス本文はアプリに同梱しています (ダウンロード時にデータフォルダの speech/ にも書き出します)。",
     voice_group_voicevox: (name) => `VOICEVOX · ${name} (日本語)`,
     voice_group_google: "Google (オンライン・すべての言語)",
     speech_not_installed_hint: "ローカル TTS (Irodori・Qwen3) の声は、下の「ローカル TTS」でモデルをダウンロードすると選べます (GPU が必要)。",
@@ -269,9 +234,9 @@ const ja = {
     routes_empty: "ルートがありません。「＋ ルートを追加」で作成してください。",
     log_deleted_route: "削除済みルート",
     devices_none: "出力デバイスが見つかりません。オーディオ機器の接続を確認してください (見つかるまでは OS の既定のデバイスで再生を試みます)。",
-    speech_fallback_note: "ローカル TTS のモデルが準備中・未準備のあいだは、その文を Google で読みます。使わなくなったモデルは 10 分後にメモリから解放します。",
+    speech_fallback_note: "オンのルートが声に選んでいるモデルは常に読み込んでおきます。それ以外 (日本語以外を Qwen3-TTS で読むとき・試聴など) は使うときに読み込み、10 分使わなければメモリから解放します。準備ができるまでの文は Google で読みます。",
     licenses_loading: "ライセンス情報を読み込み中…",
-    /** Rust の英語エラーの訳 (texts.js の localizeError で照合) */
+    /** Rust のエラーコード (error.rs の Code) → 訳 (localizeError) */
     errors: {
         device_not_found: "出力デバイスが見つかりません (取り外された可能性があります)。出力先を選び直してください",
         device_timeout: "出力デバイスを開けませんでした (時間切れ)",
@@ -397,7 +362,7 @@ const en = {
     save_connect: "Save & connect",
     disconnect: "Disconnect",
 
-    voices_desc: "Voices (voice models) are downloaded per VVM file. Each VVM contains several characters. Text in languages other than Japanese is read with Qwen3-TTS (local TTS) if installed, otherwise with Google's voice.",
+    voices_desc: "Voices (voice models) are downloaded per VVM file. Each VVM contains several characters. Text in languages other than Japanese is read with Qwen3-TTS (local TTS) if installed (with Google until it is ready), otherwise with Google's voice.",
     engine_status: "Engine status",
     reload_engine: "Reload",
     route_voices: "Voice per route",
@@ -466,7 +431,7 @@ const en = {
     instructions: "Voice description",
     instructions_placeholder: "e.g. 落ち着いた女性の声で、やわらかく読み上げてください。",
     speech_title: "Local TTS (speech.cpp, GPU)",
-    speech_desc: "Add speech models that run on your GPU: natural speech for languages other than Japanese (Qwen3-TTS), and Japanese voices beyond VOICEVOX, including one that sounds like you (Irodori-TTS). A model is loaded only while a route that uses it is on.",
+    speech_desc: "Add speech models that run on your GPU: natural speech for languages other than Japanese (Qwen3-TTS), and Japanese voices beyond VOICEVOX, including one that sounds like you (Irodori-TTS).",
     speech_prefix: "Local TTS",
     speech_state: {
         notInstalled: "Not installed",
@@ -497,7 +462,7 @@ const en = {
     ref_consented: (date) => `Consent: ${date}`,
     ref_too_large: "The file is too large (50 MB max)",
     credits_speech: "Local TTS (speech.cpp)",
-    credits_speech_desc: "Local TTS uses the following software and models. The license texts are saved to the app's data folder (speech/) when downloaded.",
+    credits_speech_desc: "Local TTS uses the following software and models. The license texts are bundled with the app (and also written to speech/ in the data folder when downloading).",
     voice_group_voicevox: (name) => `VOICEVOX · ${name} (Japanese)`,
     voice_group_google: "Google (online, all languages)",
     speech_not_installed_hint: "Local TTS voices (Irodori, Qwen3) become available after you download a model under \"Local TTS\" below (GPU required).",
@@ -513,9 +478,9 @@ const en = {
     routes_empty: "No routes. Create one with \"+ Add route\".",
     log_deleted_route: "Deleted route",
     devices_none: "No output devices found. Check that your audio device is connected (until then, playback uses the OS default device).",
-    speech_fallback_note: "While a local TTS model is still preparing (or not ready), that text is read with Google. Models that are no longer used are released from memory after 10 minutes.",
+    speech_fallback_note: "A model chosen as the voice of a route that is on stays loaded. Otherwise (Qwen3-TTS for languages other than Japanese, previews, etc.) it is loaded when needed and released from memory after 10 minutes without use. Until it is ready, text is read with Google.",
     licenses_loading: "Loading license information…",
-    /** Rust の英語エラーの訳 (texts.js の localizeError で照合) */
+    /** Rust のエラーコード (error.rs の Code) → 訳 (localizeError) */
     errors: {
         device_not_found: "Output device not found (it may have been unplugged). Choose the output again",
         device_timeout: "Could not open the output device (timed out)",
@@ -641,7 +606,7 @@ const ko = {
     save_connect: "저장하고 연결",
     disconnect: "연결 끊기",
 
-    voices_desc: "목소리(음성 모델)는 VVM 파일 단위로 다운로드합니다. VVM 하나에 여러 캐릭터가 들어 있습니다. 일본어가 아닌 문장은 로컬 TTS의 Qwen3-TTS가 설치되어 있으면 그것으로, 없으면 Google 음성으로 읽습니다.",
+    voices_desc: "목소리(음성 모델)는 VVM 파일 단위로 다운로드합니다. VVM 하나에 여러 캐릭터가 들어 있습니다. 일본어가 아닌 문장은 로컬 TTS의 Qwen3-TTS가 설치되어 있으면 그것으로 (준비될 때까지는 Google), 없으면 Google 음성으로 읽습니다.",
     engine_status: "엔진 상태",
     reload_engine: "다시 불러오기",
     route_voices: "경로별 목소리",
@@ -710,7 +675,7 @@ const ko = {
     instructions: "목소리 지정",
     instructions_placeholder: "예: 落ち着いた女性の声で、やわらかく読み上げてください。",
     speech_title: "로컬 TTS (speech.cpp·GPU)",
-    speech_desc: "GPU에서 동작하는 음성 합성 모델을 추가할 수 있습니다. 일본어 이외 언어의 자연스러운 낭독 (Qwen3-TTS)이나 VOICEVOX에 없는 목소리·내 목소리를 닮은 낭독 (Irodori-TTS)에 사용합니다. 모델은 사용하는 경로가 켜져 있을 때만 불러옵니다.",
+    speech_desc: "GPU에서 동작하는 음성 합성 모델을 추가할 수 있습니다. 일본어 이외 언어의 자연스러운 낭독 (Qwen3-TTS)이나 VOICEVOX에 없는 목소리·내 목소리를 닮은 낭독 (Irodori-TTS)에 사용합니다.",
     speech_prefix: "로컬 TTS",
     speech_state: {
         notInstalled: "미설치",
@@ -741,7 +706,7 @@ const ko = {
     ref_consented: (date) => `동의: ${date}`,
     ref_too_large: "파일이 너무 큽니다 (최대 50 MB)",
     credits_speech: "로컬 TTS (speech.cpp)",
-    credits_speech_desc: "로컬 TTS는 다음 소프트웨어와 모델을 사용합니다. 라이선스 본문은 다운로드할 때 앱 데이터 폴더 (speech/)에 저장합니다.",
+    credits_speech_desc: "로컬 TTS는 다음 소프트웨어와 모델을 사용합니다. 라이선스 본문은 앱에 포함되어 있습니다 (다운로드할 때 데이터 폴더의 speech/에도 저장합니다).",
     voice_group_voicevox: (name) => `VOICEVOX · ${name} (일본어)`,
     voice_group_google: "Google (온라인·모든 언어)",
     speech_not_installed_hint: "로컬 TTS (Irodori·Qwen3) 목소리는 아래 \"로컬 TTS\"에서 모델을 다운로드하면 선택할 수 있습니다 (GPU 필요).",
@@ -757,9 +722,9 @@ const ko = {
     routes_empty: "경로가 없습니다. \"+ 경로 추가\"로 만들어 주세요.",
     log_deleted_route: "삭제된 경로",
     devices_none: "출력 장치를 찾을 수 없습니다. 오디오 장치 연결을 확인해 주세요 (찾을 때까지 OS 기본 장치로 재생을 시도합니다).",
-    speech_fallback_note: "로컬 TTS 모델이 준비 중이거나 준비되지 않은 동안에는 그 문장을 Google로 읽습니다. 쓰지 않게 된 모델은 10분 후 메모리에서 해제합니다.",
+    speech_fallback_note: "켜져 있는 경로가 목소리로 선택한 모델은 항상 불러와 둡니다. 그 외 (일본어 이외를 Qwen3-TTS로 읽을 때·미리 듣기 등)에는 사용할 때 불러오고, 10분 동안 사용하지 않으면 메모리에서 해제합니다. 준비될 때까지의 문장은 Google로 읽습니다.",
     licenses_loading: "라이선스 정보를 불러오는 중…",
-    /** Rust の英語エラーの訳 (texts.js の localizeError で照合) */
+    /** Rust のエラーコード (error.rs の Code) → 訳 (localizeError) */
     errors: {
         device_not_found: "출력 장치를 찾을 수 없습니다 (분리되었을 수 있음). 출력 장치를 다시 선택해 주세요",
         device_timeout: "출력 장치를 열 수 없습니다 (시간 초과)",
@@ -885,7 +850,7 @@ const zhHant = {
     save_connect: "儲存並連線",
     disconnect: "中斷連線",
 
-    voices_desc: "聲音 (語音模型) 以 VVM 檔案為單位下載。一個 VVM 內含多個角色。非日文的文字若已安裝本機 TTS 的 Qwen3-TTS 就用它朗讀，否則用 Google 的語音。",
+    voices_desc: "聲音 (語音模型) 以 VVM 檔案為單位下載。一個 VVM 內含多個角色。非日文的文字若已安裝本機 TTS 的 Qwen3-TTS 就用它朗讀 (準備完成前用 Google)，否則用 Google 的語音。",
     engine_status: "引擎狀態",
     reload_engine: "重新載入",
     route_voices: "各路線的聲音",
@@ -954,7 +919,7 @@ const zhHant = {
     instructions: "聲音描述",
     instructions_placeholder: "例: 落ち着いた女性の声で、やわらかく読み上げてください。",
     speech_title: "本機 TTS (speech.cpp·GPU)",
-    speech_desc: "可以新增在 GPU 上執行的語音合成模型。用於自然地朗讀日文以外的語言 (Qwen3-TTS)，以及 VOICEVOX 沒有的聲音、模仿自己聲音的朗讀 (Irodori-TTS)。只有在使用該模型的路線開啟時才會載入。",
+    speech_desc: "可以新增在 GPU 上執行的語音合成模型。用於自然地朗讀日文以外的語言 (Qwen3-TTS)，以及 VOICEVOX 沒有的聲音、模仿自己聲音的朗讀 (Irodori-TTS)。",
     speech_prefix: "本機 TTS",
     speech_state: {
         notInstalled: "未安裝",
@@ -985,7 +950,7 @@ const zhHant = {
     ref_consented: (date) => `同意: ${date}`,
     ref_too_large: "檔案太大 (最多 50 MB)",
     credits_speech: "本機 TTS (speech.cpp)",
-    credits_speech_desc: "本機 TTS 使用以下軟體與模型。授權全文會在下載時儲存到應用程式資料夾 (speech/)。",
+    credits_speech_desc: "本機 TTS 使用以下軟體與模型。授權全文已內建於應用程式 (下載時也會寫入資料夾的 speech/)。",
     voice_group_voicevox: (name) => `VOICEVOX · ${name} (日文)`,
     voice_group_google: "Google (線上·所有語言)",
     speech_not_installed_hint: "在下方「本機 TTS」下載模型後，即可選擇本機 TTS (Irodori·Qwen3) 的聲音 (需要 GPU)。",
@@ -1001,9 +966,9 @@ const zhHant = {
     routes_empty: "沒有路由。請用「+ 新增路由」建立。",
     log_deleted_route: "已刪除的路由",
     devices_none: "找不到輸出裝置。請確認音訊裝置已連接 (找到之前會嘗試用 OS 的預設裝置播放)。",
-    speech_fallback_note: "本機 TTS 模型準備中或尚未就緒時，該句會改用 Google 朗讀。不再使用的模型會在 10 分鐘後從記憶體釋放。",
+    speech_fallback_note: "開啟中的路線選為聲音的模型會一直保持載入。其他情況 (用 Qwen3-TTS 朗讀日文以外的語言、試聽等) 會在使用時載入，10 分鐘未使用就從記憶體釋放。準備完成前的文字用 Google 朗讀。",
     licenses_loading: "正在載入授權資訊…",
-    /** Rust の英語エラーの訳 (texts.js の localizeError で照合) */
+    /** Rust のエラーコード (error.rs の Code) → 訳 (localizeError) */
     errors: {
         device_not_found: "找不到輸出裝置 (可能已拔除)。請重新選擇輸出裝置",
         device_timeout: "無法開啟輸出裝置 (逾時)",
@@ -1129,7 +1094,7 @@ const zhHans = {
     save_connect: "保存并连接",
     disconnect: "断开连接",
 
-    voices_desc: "声音 (语音模型) 以 VVM 文件为单位下载。一个 VVM 包含多个角色。非日语的文本若已安装本地 TTS 的 Qwen3-TTS 就用它朗读，否则使用 Google 的语音。",
+    voices_desc: "声音 (语音模型) 以 VVM 文件为单位下载。一个 VVM 包含多个角色。非日语的文本若已安装本地 TTS 的 Qwen3-TTS 就用它朗读 (准备完成前用 Google)，否则使用 Google 的语音。",
     engine_status: "引擎状态",
     reload_engine: "重新加载",
     route_voices: "各路线的声音",
@@ -1198,7 +1163,7 @@ const zhHans = {
     instructions: "声音描述",
     instructions_placeholder: "例: 落ち着いた女性の声で、やわらかく読み上げてください。",
     speech_title: "本地 TTS (speech.cpp·GPU)",
-    speech_desc: "可以添加在 GPU 上运行的语音合成模型。用于自然地朗读日语以外的语言 (Qwen3-TTS)，以及 VOICEVOX 没有的声音、模仿自己声音的朗读 (Irodori-TTS)。只有在使用该模型的路线开启时才会加载。",
+    speech_desc: "可以添加在 GPU 上运行的语音合成模型。用于自然地朗读日语以外的语言 (Qwen3-TTS)，以及 VOICEVOX 没有的声音、模仿自己声音的朗读 (Irodori-TTS)。",
     speech_prefix: "本地 TTS",
     speech_state: {
         notInstalled: "未安装",
@@ -1229,7 +1194,7 @@ const zhHans = {
     ref_consented: (date) => `同意: ${date}`,
     ref_too_large: "文件太大 (最多 50 MB)",
     credits_speech: "本地 TTS (speech.cpp)",
-    credits_speech_desc: "本地 TTS 使用以下软件和模型。许可证全文会在下载时保存到应用数据文件夹 (speech/)。",
+    credits_speech_desc: "本地 TTS 使用以下软件和模型。许可证全文已内置于应用 (下载时也会写入数据文件夹的 speech/)。",
     voice_group_voicevox: (name) => `VOICEVOX · ${name} (日语)`,
     voice_group_google: "Google (在线·所有语言)",
     speech_not_installed_hint: "在下方“本地 TTS”下载模型后，即可选择本地 TTS (Irodori·Qwen3) 的声音 (需要 GPU)。",
@@ -1245,9 +1210,9 @@ const zhHans = {
     routes_empty: "没有路由。请用“+ 添加路由”创建。",
     log_deleted_route: "已删除的路由",
     devices_none: "找不到输出设备。请确认音频设备已连接 (找到之前会尝试用 OS 的默认设备播放)。",
-    speech_fallback_note: "本地 TTS 模型准备中或尚未就绪时，该句会改用 Google 朗读。不再使用的模型会在 10 分钟后从内存释放。",
+    speech_fallback_note: "开启中的路线选为声音的模型会一直保持加载。其他情况 (用 Qwen3-TTS 朗读日语以外的语言、试听等) 会在使用时加载，10 分钟未使用就从内存释放。准备完成前的文本用 Google 朗读。",
     licenses_loading: "正在加载许可证信息…",
-    /** Rust の英語エラーの訳 (texts.js の localizeError で照合) */
+    /** Rust のエラーコード (error.rs の Code) → 訳 (localizeError) */
     errors: {
         device_not_found: "找不到输出设备 (可能已拔出)。请重新选择输出设备",
         device_timeout: "无法打开输出设备 (超时)",

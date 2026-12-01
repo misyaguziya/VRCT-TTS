@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { LANGUAGES } from "../../texts.js";
+import { LANGUAGES, localizeError } from "../../texts.js";
 import {
     appStateAtom, errorAtom, langAtom, routeName, settingsPageAtom, speechEngine, useCall, useSaveRoute, useSetLanguage, useT, viewAtom,
     voiceModelsAtom,
@@ -118,7 +118,7 @@ const Dictionary = () => {
     const [editing, setEditing] = useState(null); // 編集中の index
     const [error, setError] = useState("");
     useEffect(() => {
-        invoke("get_dict").then(setWords).catch((e) => setError(String(e)));
+        invoke("get_dict").then(setWords).catch(setError);
     }, []);
     const run = async (cmd, args) => {
         setError("");
@@ -126,7 +126,7 @@ const Dictionary = () => {
             setWords(await invoke(cmd, args));
             return true;
         } catch (e) {
-            setError(String(e));
+            setError(e);
             return false;
         }
     };
@@ -213,8 +213,8 @@ const Credits = () => {
     // speech.dll に入っているもの + モデル (`{ name, license, url, text? }`、本文は Rust に内蔵)
     const [licenses, setLicenses] = useState(null);
     useEffect(() => {
-        invoke("get_terms").then(setTerms).catch((e) => setTerms({ error: String(e) }));
-        invoke("get_speech_licenses").then(setLicenses).catch((e) => setLicenses({ error: String(e) }));
+        invoke("get_terms").then(setTerms).catch((e) => setTerms({ error: e }));
+        invoke("get_speech_licenses").then(setLicenses).catch((e) => setLicenses({ error: e }));
     }, []);
     return (
         <>
@@ -245,7 +245,7 @@ const Credits = () => {
             {[[T.terms_models, terms?.models], [T.terms_ort, terms?.onnxruntime]].map(([name, text]) => (
                 <section key={name} className={c.box} aria-label={name}>
                     <h2 className={c.box_title}>{name}</h2>
-                    <pre className={s.terms} tabIndex={0}>{text ?? terms?.error ?? T.terms_loading}</pre>
+                    <pre className={s.terms} tabIndex={0}>{text ?? localizeError(terms?.error, T) ?? T.terms_loading}</pre>
                 </section>
             ))}
         </>
