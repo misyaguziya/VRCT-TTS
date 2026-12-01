@@ -4,3 +4,11 @@ build
 dist
 config.json
 *.spec
+# spike
+spike/target
+
+# tauri
+node_modules
+src-tauri/target
+
+src-tauri/gen/schemas

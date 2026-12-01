@@ -1,0 +1,144 @@
+.page {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.layout {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+
+.nav {
+    width: 13.6rem;
+    flex-shrink: 0;
+    background: var(--dark_975_color);
+    padding: 1.2rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.nav_item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    color: var(--dark_350_color);
+    font-size: 1.3rem;
+    padding: 1rem 1.4rem;
+    border-radius: 0.6rem;
+
+    &:hover {
+        background: var(--dark_900_color);
+    }
+}
+
+.nav_on {
+    composes: nav_item;
+    background: var(--primary_900_color);
+    color: var(--dark_basic_text_color);
+    font-weight: 700;
+
+    &:hover {
+        background: var(--primary_900_color);
+    }
+}
+
+.nav_bottom {
+    composes: nav_item;
+    margin-top: auto;
+    color: var(--dark_500_color);
+}
+
+.content {
+    flex: 1;
+    min-width: 0;
+    padding: 2.4rem 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.6rem;
+    overflow-y: auto;
+}
+
+.h1 {
+    font-size: 1.8rem;
+    font-weight: 700;
+}
+
+.desc {
+    margin-top: 0.4rem;
+    font-size: 1.2rem;
+    color: var(--dark_500_color);
+    line-height: 1.6;
+}
+
+.route_voice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.credit {
+    font-size: 1.3rem;
+    user-select: text;
+}
+
+.terms {
+    max-height: 24rem;
+    overflow-y: auto;
+    background: var(--dark_950_color);
+    border-radius: 0.6rem;
+    padding: 1rem;
+    font-family: inherit;
+    font-size: 1.1rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    user-select: text;
+}
+
+.number {
+    flex: 0 0 8rem;
+}
+
+.words {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.word {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: 0.6rem;
+    background: var(--dark_950_color);
+}
+
+.word_on {
+    composes: word;
+    outline: 1px solid var(--primary_600_color);
+}
+
+.word_surface {
+    font-size: 1.3rem;
+    font-weight: 700;
+    user-select: text;
+}
+
+.word_reading {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.2rem;
+    color: var(--dark_350_color);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.word_meta {
+    font-size: 1.1rem;
+    color: var(--dark_500_color);
+    white-space: nowrap;
+}

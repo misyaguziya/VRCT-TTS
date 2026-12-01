@@ -1,0 +1,51 @@
+.bar {
+    height: 3.2rem;
+    flex-shrink: 0;
+    background: var(--dark_975_color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 1.2rem;
+}
+
+.title {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.back {
+    color: var(--dark_500_color);
+    font-size: 1.4rem;
+    padding: 0 0.4rem;
+
+    &:hover {
+        color: var(--dark_basic_text_color);
+    }
+}
+
+.buttons {
+    display: flex;
+}
+
+.button {
+    width: 4.4rem;
+    height: 3.2rem;
+    color: var(--dark_500_color);
+
+    &:hover {
+        background: var(--dark_850_color);
+        color: var(--dark_basic_text_color);
+    }
+}
+
+.close {
+    composes: button;
+
+    &:hover {
+        background: var(--error_bc_color);
+    }
+}

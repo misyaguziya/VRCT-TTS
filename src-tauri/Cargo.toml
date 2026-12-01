@@ -1,0 +1,38 @@
+[package]
+name = "vrct-tts"
+version = "2.0.0"
+description = "VRCT-TTS"
+authors = ["misyaguziya"]
+edition = "2024"
+publish = false
+
+[lib]
+# bin と名前が衝突しないよう _lib を付ける (Windows の cargo#8519)
+name = "vrct_tts_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.0", features = [] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+anyhow = "=1.0.105"
+tokio = { version = "=1.54.1", features = ["time"] }
+tokio-tungstenite = "=0.30.0"
+futures-util = { version = "=0.3.34", default-features = false }
+html-escape = "=0.3.1"
+cpal = "=0.18.2"
+rubato = "=5.1.0"
+audioadapter-buffers = "=5.2.0"
+voicevox_core = { git = "https://github.com/VOICEVOX/voicevox_core", tag = "0.17.1", features = ["load-onnxruntime"] }
+# voicevox_core の AudioQuery.speed_scale の型。voicevox_core と同じ版に揃える
+typed_floats = "=1.0.7"
+# models.rs: GitHub Releases からの DL (Windows は schannel)、tgz 展開、SHA-256 検証
+reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "system-proxy"] }
+flate2 = "=1.1.11"
+tar = "=0.4.46"
+sha2 = "=0.11.3"
+# google.rs: translate_tts の mp3 をデコード
+symphonia = { version = "=0.5.5", default-features = false, features = ["mp3"] }
