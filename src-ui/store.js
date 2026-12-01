@@ -13,6 +13,8 @@ export const errorAtom = atom("");
 export const viewAtom = atom("main");
 /** download_progress event の最新値 `{ file, done, total }` */
 export const progressAtom = atom(null);
+/** Irodori の参照声 `{ id, name, consentAt }[]` */
+export const refVoicesAtom = atom([]);
 
 const LOG_CAP = 200;
 
@@ -99,11 +101,13 @@ export const useBackendSync = () => {
     const setState = useSetAtom(appStateAtom);
     const setModels = useSetAtom(voiceModelsAtom);
     const setProgress = useSetAtom(progressAtom);
+    const setRefVoices = useSetAtom(refVoicesAtom);
 
     useEffect(() => {
         const refresh = async () => {
             setState(await invoke("get_state"));
             setModels(await invoke("list_voice_models").catch(() => []));
+            setRefVoices(await invoke("list_reference_voices").catch(() => []));
         };
 
         const unlisten = Promise.all([
@@ -114,6 +118,8 @@ export const useBackendSync = () => {
                 if (e.payload.state !== "downloading") refresh();
             }),
             listen("download_progress", (e) => setProgress(e.payload)),
+            // ローカル TTS (speech.cpp) の状態 `{ gpu, runtimeInstalled, engines: [{ model, state, message }], qwenSpeakers }`
+            listen("speech", (e) => setState((s) => s && { ...s, speech: e.payload })),
             listen("log", (e) =>
                 setState((s) => {
                     if (!s) return s;
@@ -126,8 +132,11 @@ export const useBackendSync = () => {
         // 購読してから取得する (先に取得すると、その間に来た engine ready を取りこぼす)
         unlisten.then(refresh);
         return () => { unlisten.then((fns) => fns.forEach((f) => f())); };
-    }, [setState, setModels, setProgress]);
+    }, [setState, setModels, setProgress, setRefVoices]);
 };
+
+/** ローカル TTS のモデルの状態 (`model` = "qwen3-0.6b" | "irodori-mf") */
+export const speechEngine = (state, model) => state?.speech?.engines.find((e) => e.model === model) ?? { model, state: "notInstalled" };
 
 /** 読み込み済みの声 (スタイル) を平らにした一覧 */
 export const installedStyles = (models) =>

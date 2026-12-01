@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use crate::config::{MsgType, Route, TextKind, Voice};
+use crate::config::{MsgType, Route, TextKind};
 
 #[derive(Deserialize)]
 struct VrctMsg {
@@ -52,8 +52,10 @@ pub fn route(raw: &str, routes: &[Route]) -> Vec<Pick> {
                 TextKind::Source => (msg.message.as_str(), lang(&msg.src_languages, 1)),
                 TextKind::Translation => {
                     // 訳先は最大3つ (dst_languages "1".."3" と translation[0..3] が対応)。
-                    // VOICEVOX の声なら日本語訳を優先 (旧 main.py と同じ)、無ければ先頭。
-                    let ja = matches!(r.voice, Voice::Voicevox { .. })
+                    // 日本語だけの声 (VOICEVOX / Irodori) なら日本語訳を優先 (旧 main.py と同じ)、無ければ先頭。
+                    let ja = r
+                        .voice
+                        .japanese_only()
                         .then(|| (1..=3).find(|&i| lang(&msg.dst_languages, i) == "Japanese" && !translation(i).trim().is_empty()))
                         .flatten();
                     let i = ja.unwrap_or(1);
@@ -69,7 +71,7 @@ pub fn route(raw: &str, routes: &[Route]) -> Vec<Pick> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use crate::config::{Config, Voice};
 
     #[test]
     fn picks_text_per_route() {

@@ -4,13 +4,14 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES } from "../../texts.js";
 import {
-    appStateAtom, errorAtom, langAtom, routeName, useCall, useSaveRoute, useSetLanguage, useT, viewAtom, voiceModelsAtom,
+    appStateAtom, errorAtom, langAtom, routeName, speechEngine, useCall, useSaveRoute, useSetLanguage, useT, viewAtom, voiceModelsAtom,
 } from "../../store.js";
 import { TitleBar } from "../common/TitleBar.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
+import { LocalTts, RefVoices, SPEECH_MODELS } from "./LocalTts.jsx";
 import { DebouncedRange, Row, VoiceHint, VoiceSelect, controls as c } from "../common/controls.jsx";
 import s from "./Settings.module.css";
 
@@ -58,7 +59,8 @@ export const Settings = () => {
 
 const Voices = () => {
     const T = useT();
-    const { engine, routes } = useAtomValue(appStateAtom);
+    const state = useAtomValue(appStateAtom);
+    const { engine, routes } = state;
     const models = useAtomValue(voiceModelsAtom);
     const save = useSaveRoute();
     const call = useCall();
@@ -81,6 +83,14 @@ const Voices = () => {
                     <div key={r.id} className={s.route_voice}>
                         <Row label={routeName(r, T)} wide>{(id) => <VoiceSelect id={id} route={r} models={models} onSave={save} />}</Row>
                         <VoiceHint route={r} models={models} wide />
+                        {r.voice.engine === "speech" && r.voice.model === "irodori-mf" && (
+                            <Row label={T.instructions} wide>{(id) => (
+                                <input id={id} className={c.input} defaultValue={r.voice.instructions ?? ""} maxLength={300}
+                                    key={`${r.id}${r.voice.voice}`} placeholder={T.instructions_placeholder}
+                                    onBlur={(e) => e.target.value.trim() !== (r.voice.instructions ?? "")
+                                        && save({ ...r, voice: { ...r.voice, instructions: e.target.value.trim() || undefined } })} />
+                            )}</Row>
+                        )}
                         <Row label={T.speed} wide>{(id) => (
                             <DebouncedRange id={id} value={r.speed} min={0.5} max={2} step={0.05}
                                 format={(v) => `×${v.toFixed(2)}`} onCommit={(v) => save({ ...r, speed: v })} />
@@ -88,6 +98,8 @@ const Voices = () => {
                     </div>
                 ))}
             </div>
+            <LocalTts />
+            {speechEngine(state, "irodori-mf").state !== "notInstalled" && <RefVoices />}
             <span className={c.box_title}>{T.installed} / {T.available}</span>
             <VoiceModels />
         </>
@@ -192,6 +204,13 @@ const Display = () => {
     );
 };
 
+/** speech.dll に入っているもの + モデル。LICENSE 本文は DL 時にアプリデータの speech/ に保存する */
+const SPEECH_LICENSES = [
+    ["speech.cpp v0.11.3 (© 2026 Sakasegawa)", "MIT License", "https://github.com/nyosegawa/speech.cpp/blob/v0.11.3/LICENSE"],
+    ["ggml (© 2023-2026 The ggml authors)", "MIT License", "https://github.com/ggml-org/ggml/blob/master/LICENSE"],
+    ...SPEECH_MODELS.map((m) => [m.name, m.ethics ? `${m.license} + ethical restrictions` : m.license, m.url]),
+];
+
 const Credits = () => {
     const T = useT();
     const credits = useAtomValue(appStateAtom).credits;
@@ -204,6 +223,17 @@ const Credits = () => {
             <div className={c.box}>
                 {credits.length ? credits.map((x) => <p key={x} className={s.credit}>{x}</p>) : <p className={c.muted}>{T.credits_none}</p>}
             </div>
+            <section className={c.box} aria-label={T.credits_speech}>
+                <h2 className={c.box_title}>{T.credits_speech}</h2>
+                <p className={c.muted}>{T.credits_speech_desc}</p>
+                {SPEECH_LICENSES.map(([name, license, url]) => (
+                    <p key={name} className={s.credit}>
+                        {name} — {license}{" "}
+                        <button type="button" className={c.link} onClick={() => invoke("open_url", { url })}>{T.open_official}</button>
+                    </p>
+                ))}
+                <p className={c.warning}>{T.irodori_ethics}</p>
+            </section>
             {[[T.terms_models, terms?.models], [T.terms_ort, terms?.onnxruntime]].map(([name, text]) => (
                 <section key={name} className={c.box} aria-label={name}>
                     <h2 className={c.box_title}>{name}</h2>

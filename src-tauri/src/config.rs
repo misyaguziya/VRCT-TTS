@@ -29,6 +29,21 @@ pub enum TextKind {
 pub enum Voice {
     Voicevox { style_id: u32 },
     Google,
+    /// speech.cpp のローカル TTS。voice: Qwen は話者名、Irodori は "none" (声質お任せ) か参照声の id
+    Speech {
+        model: crate::speech::Model,
+        voice: String,
+        /// Irodori: 声質・話し方の文章指定
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructions: Option<String>,
+    },
+}
+
+impl Voice {
+    /// 日本語だけを読む声 (訳文が複数あれば日本語訳を選ぶ)
+    pub fn japanese_only(&self) -> bool {
+        matches!(self, Voice::Voicevox { .. } | Voice::Speech { model: crate::speech::Model::Irodori, .. })
+    }
 }
 
 /// 欠けたフィールドは既定値で補う (手で編集した・古い版の config.json を丸ごと捨てない)
@@ -226,6 +241,14 @@ mod tests {
         assert_eq!(v["routes"][0]["types"][1], "CHAT");
         assert_eq!(v["routes"][1]["voice"], serde_json::json!({"engine": "voicevox", "styleId": 8}));
         assert_eq!(serde_json::from_value::<Config>(v).unwrap(), c);
+
+        let sp = serde_json::json!({"engine": "speech", "model": "irodori-mf", "voice": "none", "instructions": "低い声で"});
+        let v: Voice = serde_json::from_value(sp.clone()).unwrap();
+        assert!(v.japanese_only());
+        assert_eq!(serde_json::to_value(&v).unwrap(), sp);
+        let q: Voice = serde_json::from_value(serde_json::json!({"engine": "speech", "model": "qwen3-0.6b", "voice": "ryan"})).unwrap();
+        assert!(!q.japanese_only());
+        assert_eq!(serde_json::to_value(&q).unwrap(), serde_json::json!({"engine": "speech", "model": "qwen3-0.6b", "voice": "ryan"}));
     }
 
     #[test]

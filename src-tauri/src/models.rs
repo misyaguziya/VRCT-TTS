@@ -6,6 +6,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
@@ -16,10 +17,10 @@ use tauri::{AppHandle, Emitter};
 use crate::lock;
 use crate::tts::{Character, Style, VoiceModel};
 
-struct Asset<'a> {
-    url: &'a str,
-    size: u64,
-    sha256: &'a str,
+pub(crate) struct Asset<'a> {
+    pub url: &'a str,
+    pub size: u64,
+    pub sha256: &'a str,
 }
 
 const ORT: Asset<'static> = Asset {
@@ -233,17 +234,18 @@ pub async fn download(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::R
         .map(|v| VVMS.iter().find(|(n, ..)| n == v).with_context(|| format!("unknown vvm {v}")))
         .collect::<anyhow::Result<_>>()?;
     let client = client()?;
+    let never = AtomicBool::new(false);
     std::fs::create_dir_all(vvm_dir(dir))?;
     if !ort_dll(dir).is_file() {
-        fetch_archive(app, &client, &ORT, &dir.join("onnxruntime"), true).await.context("onnxruntime")?;
+        fetch_archive(app, &client, &ORT, &dir.join("onnxruntime"), true, &never).await.context("onnxruntime")?;
     }
     if !dict_dir(dir).is_dir() {
-        fetch_archive(app, &client, &DICT, &dir.join("dict"), false).await.context("open_jtalk dict")?;
+        fetch_archive(app, &client, &DICT, &dir.join("dict"), false, &never).await.context("open_jtalk dict")?;
     }
     for (asset, name) in [(&README, "README.txt"), (&TERMS, "TERMS.txt")] {
         let dest = dir.join("models").join(name);
         if !dest.is_file() {
-            fetch(app, &client, asset, &dest).await.with_context(|| name.to_owned())?;
+            fetch(app, &client, asset, &dest, &never).await.with_context(|| name.to_owned())?;
         }
     }
     for (name, size, sha256) in wanted {
@@ -251,13 +253,13 @@ pub async fn download(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::R
         if !dest.is_file() {
             let url = format!("{VVM_BASE}{name}");
             let asset = Asset { url: &url, size: *size, sha256 };
-            fetch(app, &client, &asset, &dest).await.with_context(|| name.to_string())?;
+            fetch(app, &client, &asset, &dest, &never).await.with_context(|| name.to_string())?;
         }
     }
     Ok(())
 }
 
-fn client() -> reqwest::Result<reqwest::Client> {
+pub(crate) fn client() -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent("vrct-tts")
         .https_only(true)
@@ -266,23 +268,35 @@ fn client() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
-fn verify(bytes: &[u8], sha256: &str) -> anyhow::Result<()> {
+pub(crate) fn verify(bytes: &[u8], sha256: &str) -> anyhow::Result<()> {
     let got: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
     ensure!(got == sha256, "sha256 mismatch (expected {sha256}, got {got})");
     Ok(())
 }
 
-/// `asset` を `dest` へ。SHA-256 が合ったときだけ rename する。
-async fn fetch(app: &AppHandle, client: &reqwest::Client, asset: &Asset<'_>, dest: &Path) -> anyhow::Result<()> {
+/// `asset` を `dest` へ。SHA-256 が合ったときだけ rename する。`cancel` が立ったら中断して中途ファイルを消す。
+pub(crate) async fn fetch(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    asset: &Asset<'_>,
+    dest: &Path,
+    cancel: &AtomicBool,
+) -> anyhow::Result<()> {
     let part = dest.with_extension("part");
-    let r = fetch_inner(app, client, asset, &part).await.and_then(|()| Ok(std::fs::rename(&part, dest)?));
+    let r = fetch_inner(app, client, asset, &part, cancel).await.and_then(|()| Ok(std::fs::rename(&part, dest)?));
     if r.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     r
 }
 
-async fn fetch_inner(app: &AppHandle, client: &reqwest::Client, asset: &Asset<'_>, part: &Path) -> anyhow::Result<()> {
+pub(crate) async fn fetch_inner(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    asset: &Asset<'_>,
+    part: &Path,
+    cancel: &AtomicBool,
+) -> anyhow::Result<()> {
     let file = asset.url.rsplit('/').next().unwrap_or(asset.url);
     let mut resp = client.get(asset.url).send().await?.error_for_status()?;
     let mut out = std::io::BufWriter::new(std::fs::File::create(part)?);
@@ -291,6 +305,9 @@ async fn fetch_inner(app: &AppHandle, client: &reqwest::Client, asset: &Asset<'_
     let emit = |done| app.emit("download_progress", Progress { file, done, total: asset.size });
     let _ = emit(0);
     while let Some(chunk) = resp.chunk().await? {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("{file}: cancelled");
+        }
         done += chunk.len() as u64;
         if done > asset.size {
             bail!("{file}: larger than expected {} bytes", asset.size);
@@ -317,11 +334,12 @@ async fn fetch_archive(
     asset: &Asset<'_>,
     dest: &Path,
     strip_first: bool,
+    cancel: &AtomicBool,
 ) -> anyhow::Result<()> {
     let tgz = dest.with_extension("tgz.part");
     let staging = dest.with_extension("part");
     let r = async {
-        fetch_inner(app, client, asset, &tgz).await?;
+        fetch_inner(app, client, asset, &tgz, cancel).await?;
         let (tgz, staging, dest) = (tgz.clone(), staging.clone(), dest.to_owned());
         tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
             let _ = std::fs::remove_dir_all(&staging);

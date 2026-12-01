@@ -14,12 +14,14 @@
 }
 
 .downloading,
-.loading {
+.loading,
+.warming {
     background: #3a2e1f;
     color: #f0c890;
 }
 
-.error {
+.error,
+.unavailable {
     background: #3a1f20;
     color: #f0a0a2;
 }

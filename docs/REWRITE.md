@@ -32,6 +32,8 @@ UI モック: https://claude.ai/artifact/TLod71pmUne3m2i6tjjQn9 (メイン / 初
 | `config.rs` | `config.json` (アプリデータフォルダ)。旧 Python 版 config.json からの移行 |
 | `google.rs` | 日本語以外: Google translate_tts (gTTS と同じ非公式エンドポイント) を取得し symphonia で mp3 デコード。VRCT 言語名→コード表 |
 | `dict.rs` | 読み方辞書 `user_dict.json` (アプリデータフォルダ) の読み書きと voicevox_core UserDict への変換 |
+| `speech.rs` | speech.cpp (speech.dll) のローカル TTS: Qwen3-TTS 0.6B / Irodori-TTS。libloading で実行時ロード、モデルごとのワーカー、声の決定 (`choose`)、DL |
+| `voices.rs` | Irodori の参照声 (アプリデータ `voices/`): WAV 検証・同意日時つきの保存・削除 |
 
 パイプライン: 受信 → router → [合成キュー] → tts スレッド → [再生キュー per route] → audio。
 合成と再生を分け、再生中に次の文を合成する。
@@ -39,14 +41,16 @@ UI モック: https://claude.ai/artifact/TLod71pmUne3m2i6tjjQn9 (メイン / 初
 ## データ型 (Rust serde ⇔ TS は camelCase)
 ```ts
 type MsgType = "SENT" | "RECEIVED" | "CHAT";
-type Voice = { engine: "voicevox"; styleId: number } | { engine: "google" };
+type Voice = { engine: "voicevox"; styleId: number } | { engine: "google" }
+  | { engine: "speech"; model: "qwen3-0.6b" | "irodori-mf"; voice: string; instructions?: string };
+  // speech: voice = Qwen の話者名 / Irodori は "none" (声質お任せ) か参照声の id。instructions は Irodori の声質の文章指定
 type Route = {
   id: string;               // "voice_changer" | "reader" | 任意
   name: string;
   enabled: boolean;
   types: MsgType[];         // voice_changer=["SENT"], reader=["RECEIVED"]
   text: "source" | "translation";  // source=message, translation=translation[0]
-  voice: Voice;             // 日本語テキスト用。日本語以外は google にフォールバック (voice=google なら全言語 Google)
+  voice: Voice;             // 日本語テキスト用。日本語以外は Qwen (導入済み・準備OK) か Google (voice=google なら全言語 Google)
   outputs: string[];        // cpal device id。[0]=主出力, [1]=モニター(任意)。空配列 = OS の既定デバイス (変更に追従)
   volume: number;           // 0..1
   speed: number;            // 0.5..2.0 (voicevox speedScale)
@@ -56,6 +60,10 @@ type LogItem = { id: number; routeId: string; text: string; status: "queued"|"sy
 type Connection = { state: "disconnected"|"connecting"|"connected"|"reconnecting"|"forbidden"; url: string };
 type Engine = { state: "notInstalled"|"downloading"|"loading"|"ready"|"error"; message?: string };
 type DictWord = { surface: string; pronunciation: string; accentType: number; priority: number }; // 読みはカタカナ、priority 0..10
+type SpeechEngine = { model: "qwen3-0.6b" | "irodori-mf";
+  state: "notInstalled"|"downloading"|"idle"|"loading"|"warming"|"ready"|"unavailable"|"error"; message?: string };
+type SpeechInfo = { gpu?: string; runtimeInstalled: boolean; engines: SpeechEngine[]; qwenSpeakers: string[] };
+type RefVoice = { id: string; name: string; consentAt: number };  // consentAt = 同意した UNIX 秒
 type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
   characters: { name: string; styles: { id: number; name: string }[] }[] };
 ```
@@ -63,7 +71,7 @@ type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
 ## Tauri commands (invoke)
 | command | 引数 → 戻り値 |
 |---|---|
-| `get_state` | → `{ connection, engine, routes, log, wsUrl, hasToken, credits: string[], language }` (language 空 = UI が OS ロケールから ja/en) |
+| `get_state` | → `{ connection, engine, routes, log, wsUrl, hasToken, credits: string[], language, speech: SpeechInfo }` (language 空 = UI が OS ロケールから ja/en) |
 | `set_language` | `{ language }` → () (ja / en / ko / zh-Hant / zh-Hans) |
 | `get_dict` | → `DictWord[]` |
 | `save_dict_word` | `{ index?, word }` → `DictWord[]` (index 無し=追加。core の検証エラー文をそのまま返す。保存後エンジンへ適用) |
@@ -80,9 +88,16 @@ type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
 | `speak` | `{ text, routeId, preview? }` → () (手入力読み上げ。preview=true は試聴: ルートの声で既定デバイスへ) |
 | `skip` / `stop_all` | → () |
 | `test_tone` | `{ deviceId }` → () |
+| `download_speech_model` | `{ model }` → () (speech.dll・LICENSE が無ければそれも。進捗は download_progress。終わったら導入状態を調べ直してロード) |
+| `cancel_speech_download` | → () (DL 中のファイルを消して中断) |
+| `delete_speech_model` | `{ model }` → () (ワーカーで解放してから gguf を消す) |
+| `reload_speech` | → () (解放して読み直す。speech.dll の読み直しも) |
+| `list_reference_voices` | → `RefVoice[]` |
+| `add_reference_voice` | raw body = WAV bytes、header `x-name` (encodeURIComponent) / `x-consent: 1` → `RefVoice[]` |
+| `delete_reference_voice` | `{ id }` → `RefVoice[]` |
 
 ## Events (emit, payload)
-`connection` Connection / `engine` Engine / `log` LogItem (upsert by id) / `download_progress` `{ file, done, total }`
+`connection` Connection / `engine` Engine / `log` LogItem (upsert by id) / `download_progress` `{ file, done, total }` / `speech` SpeechInfo
 
 `devices_changed` は発行しない (P2 で不要と判断): UI が設定画面・メインを開いたときとウィンドウ focus 時に `list_devices` を取り直す。
 抜き差しの即時反映が要るなら Rust 側で IMMNotificationClient 等を購読して足す。
@@ -152,3 +167,45 @@ WebSocket は 1 MiB を超えるメッセージ/フレームを受けない。
     `bundle/nsis/*-setup.exe` を softprops/action-gh-release@v2 で Release に添付。タグと version 3箇所の一致を先に検査。
     voicevox_core の git 取得は `CARGO_NET_GIT_FETCH_WITH_CLI=true`。
   - fonts/ (旧 UI 用 Noto Sans JP) は新 UI で未使用のため削除。img/ はアイコン元として残す。
+- P4 ✅ speech.cpp によるローカル TTS (Qwen3-TTS 0.6B / Irodori-TTS v4.1-Small-MF、GPU)
+  - 構成: `speech.rs` が `<app_data>/speech/speech.dll` を **libloading で実行時ロード** (`#[link]` は禁止: speech.dll / vulkan-1.dll が無い PC でも
+    アプリは起動し、ローカル TTS だけ unavailable になる)。C API 4.x (`speech_api_version_major() == 4`) と GPU/iGPU デバイスがあることを確認し、
+    無ければ unavailable + 理由。FFI は speech.h から必要な関数だけ手書き (マクロで関数ポインタ表)。文字列・パスは UTF-8。
+  - モデルごとにワーカースレッド1本 + チャネル (`Load` / `Unload(ack)` / `Synth` / `AddVoice`)。ロード・合成・解放はワーカーだけが行い、
+    free は request → model の順。tts スレッドは `Speaker::Speech` の文ごとに `Speech::synth` でワーカーの結果を待つ (ストリーミング再生はしない)。
+  - 配布物 (URL・サイズ・SHA-256 固定、`.part` → 検証 → rename、失敗・中断時は中途ファイルを消す。起動時にも `*.part` を掃除):
+    | 対象 | URL | bytes | SHA-256 |
+    |---|---|---|---|
+    | speech.cpp v0.11.3 | nyosegawa/speech.cpp `releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip` → `speech.dll` だけ取り出す | 29,738,369 (dll 45,548,032) | `a62eb1f1…f865` (dll `d1be90b9…0225`) |
+    | LICENSE | `raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/LICENSE` → `LICENSE-speech.cpp.txt` | 1,067 | `688f8aca…521a` |
+    | ggml LICENSE | `raw.githubusercontent.com/nyosegawa/ggml/2e032120…/LICENSE` (v0.11.3 の submodule) → `LICENSE-ggml.txt` | 1,078 | `94f29bbe…010d` |
+    | Qwen3-TTS 0.6B Q8_0 (Apache-2.0) | `huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf` → `models/` | 1,213,534,464 | `f606ea39…8cc6` |
+    | Irodori v4.1-Small-MF Q8_0 (MIT + 倫理条件) | `huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/main/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf` → `models/` | 1,207,133,984 | `2d161b0b…086a` |
+    完全な値は `speech.rs` の定数。zip は中央ディレクトリを読む最小実装 (`zip_entry`、stored/deflate のみ。zip crate 2.4 は deflate の展開だけを選べず zopfli まで入るので見送り)。
+    導入済み = サイズ一致 + `<file>.sha256` の印。印が無い (手で置いた) ファイルは起動時に一度だけ SHA-256 を取って印を書く (debug ビルドだと 1.2GB で約 1.5 分)。
+    speech.dll だけが消えた・壊れたときは unavailable になり、DL ボタンで dll だけを取り直せる。
+  - 声の決定 (`speech::choose`、lib.rs enqueue): 声が Google → 全言語 Google。日本語 (空含む) → ルートの声 (VOICEVOX / Irodori / Qwen、
+    speech のモデルが使えなければ Google)。日本語以外 → Qwen が使え、Qwen の言語 (de/en/es/fr/it/ja/ko/pt/ru/zh。VRCT の Chinese Simplified/Traditional → zh、
+    Cantonese は対象外) なら Qwen、話者はルートで Qwen の話者を選んでいればそれ、無ければ en→ryan / zh→serena / ko→sohee / ja→ono_anna / 他→ryan。それ以外は Google。
+    「使える」= ready。ルート自身の声がそのモデルならロード中 (loading/warming) でも送ってワーカーのキューで待たせる。
+    削除済みの参照声 (モデルには残る) は enqueue で error。訳文の日本語優先 (router) は VOICEVOX と Irodori (`Voice::japanese_only`)。
+    save_route は Qwen の話者名を `QWEN_SPEAKERS` で検証する。
+  - ライフサイクル: `speech::needed` = 有効なルートが使うモデル (Speech の声 → そのモデル、Google 以外の声 → Qwen も (日本語以外用))。
+    起動時 (バックグラウンド)・save_route / delete_route・DL 後・削除後に `sync` し、要るものだけ Load、要らなくなったら Unload。
+    ロードは device="gpu" 固定 (失敗は unavailable。黙って CPU にしない: CPU は RTF 4〜28)、`set_warmup(1)` + 短文1回の合成 (Qwen "Hello." / Irodori "こんにちは。")。
+    Irodori はロード時に `voices/` の参照声を全部 `speech_voice_add`。状態は `speech` event、UI はロード中に「準備中 (初回は1分ほど…)」。
+    SpeechEngine.state の `idle` = 導入済みだが使うルートが無く読み込んでいない (依頼時の状態一覧に追加)。
+  - 合成: 文分割は Google と同じ `google::chunks` (Irodori は ~100 文字超で崩れる)。seed 42 固定 (Irodori の none は seed ごとに声が変わる)。
+    Qwen は language と max_seconds=30 (1文の暴走防止)、speed は効かない。Irodori は instructions (≤300 文字に切る) と speed (0.5〜2)。
+    後処理 (`postprocess`): ピーク -30dB を初めて超えた所の 50ms 手前より前を捨て (Qwen の冒頭 0.45〜0.69s の無音)、RMS -20dBFS に揃える (ピーク -1dBFS・+20dB まで)。
+    skip / stop_all は取り消しフラグに加えて合成中の request を `speech_request_cancel` (実測: 次の文の合成が止まり、ワーカーはそのまま次を処理できる)。
+  - 参照声 (`voices.rs`): webview の `<input type=file>` で読んだ bytes を raw body で受け (JSON 配列だと数十 MB)、Rust 側でも
+    同意必須・名前 1〜40 文字・RIFF/WAVE (PCM/float/extensible)・1〜120 秒・50MB 以下を検証。`<id>.wav` → `<id>.json` (`{id,name,consentAt}`) の順に保存。
+    Irodori を読み込み中なら即 `speech_voice_add` し、失敗したら登録を取り消す。外部には送らない。speech.cpp に voice の削除 API は無いので、
+    削除はファイルだけ (読み込み済みモデルには次のアンロードまで残る → enqueue で弾く)。
+  - 実測 (spike + 実アプリ, RTX 2080 Ti): 初回だけシェーダコンパイルで Qwen ~67s / Irodori ~28s (ドライバのキャッシュ後はロード+warmup で数秒〜数十秒)。
+    VRAM +1.2〜1.5GB/モデル (実アプリで Irodori のアンロードにより -1.46GB)。Qwen RTF 0.2〜1.27 (GPU 競合でぶれる)、Irodori RTF 0.05〜0.1。
+    voicevox_onnxruntime と同一プロセスで共存 OK。1 モデル同時 1 リクエスト。
+  - 制約・未対応: VRChat 実行中の GPU 競合は未計測。ストリーミング再生なし (Qwen は 0.08s ずつ返せる)。合成中は tts スレッドも待つ
+    (初回ロード中に speech の声のルートの項目が来ると、他ルートの VOICEVOX / Google も最大1分ほど待つ)。ルートがオフだとモデルを読まないので、
+    オフのルートで試聴すると Google で鳴る。Qwen 1.7B (instructions 対応) は未対応。

@@ -36,3 +36,5 @@ tar = "=0.4.46"
 sha2 = "=0.11.3"
 # google.rs: translate_tts の mp3 をデコード
 symphonia = { version = "=0.5.5", default-features = false, features = ["mp3"] }
+# speech.rs: speech.dll (speech.cpp) を実行時に読む (#[link] にすると dll / vulkan-1.dll が無い PC で起動できない)
+libloading = "=0.8.9"

@@ -142,3 +142,22 @@
     color: var(--dark_500_color);
     white-space: nowrap;
 }
+
+.speech_model {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--dark_800_color);
+}
+
+.progress {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+
+    & progress {
+        flex: 1;
+        accent-color: var(--primary_300_color);
+    }
+}

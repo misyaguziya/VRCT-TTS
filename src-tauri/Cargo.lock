@@ -5218,6 +5218,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "html-escape",
+ "libloading 0.8.9",
  "reqwest",
  "rubato",
  "serde",

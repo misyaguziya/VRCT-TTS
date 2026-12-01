@@ -1,6 +1,7 @@
 // 各画面で共通の入力部品 (ネイティブ要素 + VRCT 配色)
 import { useEffect, useId, useRef, useState } from "react";
-import { useCall, useT } from "../../store.js";
+import { useAtomValue } from "jotai";
+import { appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
 import c from "./controls.module.css";
 
 export { c as controls };
@@ -16,32 +17,61 @@ export const Row = ({ label, children, wide }) => {
     );
 };
 
-/** 試聴の定型文 (VOICEVOX は日本語だけを読むので表示言語によらず日本語) */
+/** 試聴の定型文 (VOICEVOX / Irodori は日本語だけを読むので表示言語によらず日本語) */
 const PREVIEW_TEXT = "こんにちは。この声で読み上げます。";
+
+/** Qwen3-TTS の話者が得意な言語 (表示用) */
+const QWEN_LANG = { aiden: "EN", dylan: "ZH", eric: "ZH", ono_anna: "JA", ryan: "EN", serena: "ZH", sohee: "KO", uncle_fu: "ZH", vivian: "ZH" };
 
 const installedCharacters = (models) => models.filter((m) => m.installed).flatMap((m) => m.characters);
 const voiceCharacter = (route, models) =>
     route.voice.engine === "voicevox" ? installedCharacters(models).find((ch) => ch.styles.some((s) => s.id === route.voice.styleId)) : undefined;
+const installed = (state, model) => !["notInstalled", "downloading"].includes(speechEngine(state, model).state);
 
-/** インストール済みの声をキャラごとの optgroup で + Google (全言語)。右に試聴ボタン */
+/** select の値: "google" / VOICEVOX のスタイル id / "speech:<model>:<voice>" */
+const voiceValue = (v) => (v.engine === "google" ? "google" : v.engine === "speech" ? `speech:${v.model}:${v.voice}` : String(v.styleId));
+
+/** 選べる声: [value, 表示名, グループ名]。ローカル TTS は導入済みのモデルだけ */
+const voiceOptions = (models, state, refVoices, T) => [
+    ...installedCharacters(models).flatMap((ch) => ch.styles.map((s) => [String(s.id), `${ch.name} · ${s.name}`, ch.name])),
+    ...(installed(state, "irodori-mf")
+        ? [["speech:irodori-mf:none", T.irodori_auto], ...refVoices.map((v) => [`speech:irodori-mf:${v.id}`, v.name])]
+            .map(([v, name]) => [v, `Irodori · ${name}`, T.voice_group_irodori])
+        : []),
+    ...(installed(state, "qwen3-0.6b")
+        ? (state.speech.qwenSpeakers ?? []).map((n) => [`speech:qwen3-0.6b:${n}`, `Qwen3 · ${n} (${QWEN_LANG[n] ?? "?"})`, T.voice_group_qwen])
+        : []),
+    ["google", T.voice_google, ""],
+];
+
+/** インストール済みの声をキャラ・モデルごとの optgroup で + Google (全言語)。右に試聴ボタン */
 export const VoiceSelect = ({ id, route, models, onSave }) => {
     const T = useT();
     const call = useCall();
-    const charas = installedCharacters(models);
-    const google = route.voice.engine === "google";
-    const value = google ? "google" : String(route.voice.styleId);
-    const known = google || voiceCharacter(route, models);
-    const change = (v) => onSave({ ...route, voice: v === "google" ? { engine: "google" } : { engine: "voicevox", styleId: Number(v) } });
+    const state = useAtomValue(appStateAtom);
+    const refVoices = useAtomValue(refVoicesAtom);
+    const options = voiceOptions(models, state, refVoices, T);
+    const value = voiceValue(route.voice);
+    const known = options.some(([v]) => v === value);
+    const groups = [...new Set(options.map(([, , g]) => g))];
+    const change = (v) => {
+        const [engine, model, ...voice] = v.split(":");
+        const keep = route.voice.engine === "speech" && route.voice.model === model ? route.voice.instructions : undefined;
+        onSave({
+            ...route,
+            voice: v === "google" ? { engine: "google" }
+                : engine === "speech" ? { engine: "speech", model, voice: voice.join(":"), ...(keep ? { instructions: keep } : {}) }
+                : { engine: "voicevox", styleId: Number(v) },
+        });
+    };
     return (
         <>
             <select id={id} className={c.field} value={value} onChange={(e) => change(e.target.value)}>
                 {!known && <option value={value}>{T.no_voice}</option>}
-                {charas.map((ch, i) => (
-                    <optgroup key={`${ch.name}${i}`} label={ch.name}>
-                        {ch.styles.map((s) => <option key={s.id} value={s.id}>{ch.name} · {s.name}</option>)}
-                    </optgroup>
-                ))}
-                <option value="google">{T.voice_google}</option>
+                {groups.map((g) => {
+                    const opts = options.filter(([, , og]) => og === g).map(([v, name]) => <option key={v} value={v}>{name}</option>);
+                    return g ? <optgroup key={g} label={g}>{opts}</optgroup> : opts;
+                })}
             </select>
             <button type="button" className={c.ghost} title={T.preview_title} disabled={!known}
                 onClick={() => call("speak", { text: PREVIEW_TEXT, routeId: route.id, preview: true })}>
@@ -51,11 +81,17 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
     );
 };
 
-/** 「日本語: キャラ名 / 他言語: Google」 */
+/** 「日本語: <声> / 他言語: Qwen3-TTS か Google」 */
 export const VoiceHint = ({ route, models, wide }) => {
     const T = useT();
-    const chara = voiceCharacter(route, models);
-    const text = route.voice.engine === "google" ? T.voice_hint_google : chara ? T.voice_hint(chara.name) : "";
+    const state = useAtomValue(appStateAtom);
+    const refVoices = useAtomValue(refVoicesAtom);
+    const v = route.voice;
+    const option = voiceOptions(models, state, refVoices, T).find(([value]) => value === voiceValue(v));
+    const name = v.engine === "voicevox" ? voiceCharacter(route, models)?.name : option?.[1];
+    const qwenUsable = ["idle", "loading", "warming", "ready"].includes(speechEngine(state, "qwen3-0.6b").state);
+    const other = qwenUsable ? T.voice_hint_qwen : "Google";
+    const text = v.engine === "google" ? T.voice_hint_google : name ? T.voice_hint(name, other) : "";
     return text && <p className={wide ? c.hint_wide : c.hint}>{text}</p>;
 };
 

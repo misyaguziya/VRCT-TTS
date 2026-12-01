@@ -16,11 +16,13 @@ use voicevox_core::blocking::{Onnxruntime, OpenJtalk, Synthesizer, VoiceModelFil
 use crate::audio::Clip;
 use crate::{AppState, EngineState, Status, lock};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Speaker {
     Voicevox(u32),
     /// Google の言語コード
     Google(&'static str),
+    /// speech.cpp (speech.rs のモデルごとのワーカーで合成し、ここで結果を待つ)
+    Speech(crate::speech::SpeechVoice),
 }
 
 pub struct Job {
@@ -187,9 +189,10 @@ fn load(dir: &Path) -> anyhow::Result<(Synthesizer<OpenJtalk>, Vec<VoiceModel>)>
 
 fn run_job(st: &AppState, synth: Result<&Synthesizer<OpenJtalk>, &anyhow::Error>, job: &Job) -> anyhow::Result<()> {
     let speed = typed_floats::PositiveFinite::<f32>::new(job.speed.clamp(0.5, 2.0)).map_err(|_| anyhow!("bad speed"))?;
+    // Irodori は ~100 文字を超える文で崩れるので Google と同じく読点・空白で切る
     let sentences = match job.speaker {
         Speaker::Voicevox(_) => split_sentences(&job.text),
-        Speaker::Google(_) => crate::google::chunks(&job.text),
+        Speaker::Google(_) | Speaker::Speech(_) => crate::google::chunks(&job.text),
     };
     // 空なら既定デバイス
     let outputs = if job.outputs.is_empty() { vec![String::new()] } else { job.outputs.clone() };
@@ -198,15 +201,20 @@ fn run_job(st: &AppState, synth: Result<&Synthesizer<OpenJtalk>, &anyhow::Error>
         if job.cancel.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let (rate, pcm) = match job.speaker {
+        let (rate, pcm) = match &job.speaker {
             Speaker::Voicevox(id) => {
                 let synth = synth.map_err(|e| anyhow!("engine not ready: {e:#}"))?;
-                let mut query = synth.create_audio_query(s, StyleId(id))?;
+                let mut query = synth.create_audio_query(s, StyleId(*id))?;
                 query.speed_scale = speed;
-                decode_wav(&synth.synthesis(&query, StyleId(id)).perform()?)?
+                decode_wav(&synth.synthesis(&query, StyleId(*id)).perform()?)?
             }
             // ponytail: Google は速さ (speed) を反映しない (translate_tts は通常/低速の2択のみ)
             Speaker::Google(lang) => crate::google::fetch(s, lang)?,
+            // ponytail: 合成中は tts スレッドも待つ (初回ロード中なら最大1分ほど VOICEVOX / Google も待つ)
+            Speaker::Speech(v) => match st.speech.synth(v, s, job.speed, job.log_id, &job.cancel)? {
+                Some(r) => r,
+                None => return Ok(()), // skip / stop_all で取り消された
+            },
         };
         let pcm = Arc::new(pcm);
         for (k, dev) in outputs.iter().enumerate() {

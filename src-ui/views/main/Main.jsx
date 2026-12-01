@@ -5,7 +5,7 @@ import {
 } from "../../store.js";
 import { TitleBar } from "../common/TitleBar.jsx";
 import { ConnDot } from "../common/ConnDot.jsx";
-import { EngineChip } from "../common/EngineChip.jsx";
+import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
 import { hasMonitor } from "../common/OutputsForm.jsx";
 import { DeviceSelect, Row, Segmented, VoiceHint, VoiceSelect, controls as c, setOutput } from "../common/controls.jsx";
 import s from "./Main.module.css";
@@ -27,6 +27,7 @@ export const Main = () => {
                 <ConnDot connection={state.connection} />
                 <div className={s.header_right}>
                     <EngineChip engine={state.engine} />
+                    <SpeechChip speech={state.speech} />
                     <button type="button" className={c.ghost} onClick={() => setView("settings")} aria-label={T.open_settings}>
                         {T.settings}
                     </button>

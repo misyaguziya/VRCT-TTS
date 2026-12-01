@@ -4,7 +4,9 @@ mod dict;
 mod google;
 mod models;
 mod router;
+mod speech;
 mod tts;
+mod voices;
 mod ws;
 
 use std::collections::{HashMap, VecDeque};
@@ -20,6 +22,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use audio::{Device, Players};
 use config::{Config, Route, Voice};
 use tts::{Cmd, Job, Speaker, VoiceModel};
+use voices::RefVoice;
 
 const LOG_CAP: usize = 200;
 /// 合成待ち (queued) の上限。超えたら古いものから skipped にする (連投で読み上げが何分も遅れないように)
@@ -104,6 +107,7 @@ struct AppSnapshot {
     has_token: bool,
     credits: Vec<String>,
     language: String,
+    speech: speech::SpeechInfo,
 }
 
 pub struct AppState {
@@ -130,6 +134,10 @@ pub struct AppState {
     downloading: AtomicBool,
     players: Players,
     ws_task: Mutex<Option<JoinHandle<()>>>,
+    /// speech.cpp のローカル TTS (Qwen3-TTS / Irodori-TTS)
+    speech: speech::Speech,
+    /// Irodori の参照声 (voices.rs)
+    voices_dir: PathBuf,
 }
 
 impl AppState {
@@ -196,15 +204,20 @@ impl AppState {
             self.cancel(queued[..queued.len() - MAX_QUEUED].to_vec());
         }
 
-        // 日本語は VOICEVOX、日本語以外と声が google のルートは Google
-        let lang = if lang.is_empty() { "Japanese" } else { lang };
-        let speaker = match route.voice {
-            Voice::Voicevox { style_id } if lang == "Japanese" => Speaker::Voicevox(style_id),
-            _ => match google::lang_code(lang) {
-                Some(code) => Speaker::Google(code),
-                None => return self.set_status(id, Status::Error, Some(format!("unsupported language: {lang}"))),
-            },
+        // 日本語はルートの声、日本語以外は Qwen (導入済みで準備できていれば) か Google (speech::choose)
+        let Some(speaker) = speech::choose(&route.voice, lang, |m, own| self.speech.usable(m, own)) else {
+            return self.set_status(id, Status::Error, Some(format!("unsupported language: {lang}")));
         };
+        // 削除した参照声 (読み込み済みのモデルには残っているので、ここで止める)
+        if let Speaker::Speech(v) = &speaker
+            && v.model == speech::Model::Irodori
+            && v.voice != "none"
+            && !voices::list(&self.voices_dir).iter().any(|r| r.id == v.voice)
+        {
+            return self.set_status(id, Status::Error, Some("reference voice not found".into()));
+        }
+        #[cfg(debug_assertions)]
+        eprintln!("log #{id} speaker {speaker:?}");
         let job = Job {
             log_id: id,
             text,
@@ -224,6 +237,7 @@ impl AppState {
             if let Some(c) = lock(&self.cancels).get(&id) {
                 c.store(true, Ordering::Relaxed);
             }
+            self.speech.cancel(id);
             self.set_status(id, Status::Skipped, None);
         }
     }
@@ -276,6 +290,7 @@ fn get_state(st: State<'_, AppState>) -> AppSnapshot {
         routes: c.routes,
         credits: st.credits(),
         language: c.language,
+        speech: st.speech.info(),
     }
 }
 
@@ -376,18 +391,117 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), String> {
     let mut route = route;
     route.volume = route.volume.clamp(0.0, 1.0);
     route.speed = route.speed.clamp(0.5, 2.0);
+    if let Voice::Speech { model, voice, instructions } = &mut route.voice {
+        if *model == speech::Model::Qwen && !speech::QWEN_SPEAKERS.contains(&voice.as_str()) {
+            return Err(format!("unknown Qwen3-TTS speaker {voice}"));
+        }
+        // Irodori の instructions は 512 トークンまで
+        if let Some(s) = instructions {
+            *s = s.trim().chars().take(300).collect();
+        }
+    }
     blocking(app, |st| {
         st.save_config(|c| match c.routes.iter_mut().find(|r| r.id == route.id) {
             Some(r) => *r = route,
             None => c.routes.push(route),
-        })
+        })?;
+        st.speech.sync(&lock(&st.config).routes);
+        Ok(())
     })
     .await
 }
 
 #[tauri::command]
 async fn delete_route(app: AppHandle, id: String) -> Result<(), String> {
-    blocking(app, move |st| st.save_config(|c| c.routes.retain(|r| r.id != id))).await
+    blocking(app, move |st| {
+        st.save_config(|c| c.routes.retain(|r| r.id != id))?;
+        st.speech.sync(&lock(&st.config).routes);
+        Ok(())
+    })
+    .await
+}
+
+/// speech.dll・LICENSE が無ければそれも DL し、指定モデルを DL する。終わったら (失敗しても) 導入状態を調べ直す
+#[tauri::command]
+async fn download_speech_model(app: AppHandle, model: speech::Model) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    if st.speech.downloading.swap(true, Ordering::SeqCst) {
+        return Err("download already running".into());
+    }
+    st.speech.cancel_download.store(false, Ordering::SeqCst);
+    st.speech.set_downloading(model, true);
+    let r = speech::download(&app, model).await.map_err(|e| format!("{e:#}"));
+    st.speech.set_downloading(model, false);
+    st.speech.downloading.store(false, Ordering::SeqCst);
+    blocking(app.clone(), |st| {
+        let routes = lock(&st.config).routes.clone();
+        st.speech.refresh(&routes);
+        Ok(())
+    })
+    .await?;
+    r
+}
+
+#[tauri::command]
+fn cancel_speech_download(st: State<'_, AppState>) {
+    st.speech.cancel_download.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn delete_speech_model(app: AppHandle, model: speech::Model) -> Result<(), String> {
+    blocking(app, move |st| {
+        let routes = lock(&st.config).routes.clone();
+        st.speech.delete_model(model, &routes).map_err(|e| format!("{e:#}"))
+    })
+    .await
+}
+
+/// ロード失敗からの再試行 (speech.dll の読み直しも)
+#[tauri::command]
+async fn reload_speech(app: AppHandle) -> Result<(), String> {
+    blocking(app, |st| {
+        let routes = lock(&st.config).routes.clone();
+        st.speech.reload(&routes);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_reference_voices(app: AppHandle) -> Result<Vec<RefVoice>, String> {
+    blocking(app, |st| Ok(voices::list(&st.voices_dir))).await
+}
+
+/// 参照声の登録。body = WAV のバイト列 (JSON の配列にすると数十 MB になるので raw で受ける)、
+/// header `x-name` = 名前 (encodeURIComponent)、`x-consent: 1` = 「自分の声、または本人の許可がある声です」に同意
+#[tauri::command]
+async fn add_reference_voice(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Vec<RefVoice>, String> {
+    let tauri::ipc::InvokeBody::Raw(wav) = request.body() else {
+        return Err("expected WAV bytes".into());
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+    let name = voices::percent_decode(&header("x-name")).ok_or("bad name")?;
+    let consent = header("x-consent") == "1";
+    let wav = wav.clone();
+    blocking(app, move |st| {
+        let v = voices::add(&st.voices_dir, &name, &wav, consent).map_err(|e| format!("{e:#}"))?;
+        // 読み込み中の Irodori で読めない WAV なら登録しない
+        if let Err(e) = st.speech.add_voice(&v.id, &voices::wav_path(&st.voices_dir, &v.id)) {
+            let _ = voices::delete(&st.voices_dir, &v.id);
+            return Err(format!("{e:#}"));
+        }
+        Ok(voices::list(&st.voices_dir))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_reference_voice(app: AppHandle, id: String) -> Result<Vec<RefVoice>, String> {
+    blocking(app, move |st| {
+        voices::delete(&st.voices_dir, &id).map_err(|e| format!("{e:#}"))?;
+        Ok(voices::list(&st.voices_dir))
+    })
+    .await
 }
 
 /// `preview` = 試聴: ルートの声で既定デバイスへ出す (ボイチェンの仮想マイクへは流さない)
@@ -550,9 +664,17 @@ pub fn run() {
                 downloading: AtomicBool::new(false),
                 players,
                 ws_task: Mutex::default(),
+                speech: speech::Speech::new(handle.clone(), &data_dir),
+                voices_dir: data_dir.join("voices"),
             });
             tts::spawn(handle.clone(), tts::vv_dir(&data_dir), tts_rx, voice_models);
             app.state::<AppState>().reconnect();
+            // speech.dll の読み込み・手で置いた gguf の SHA-256 確認に数秒かかるのでバックグラウンドで
+            std::thread::spawn(move || {
+                let st = handle.state::<AppState>();
+                let routes = lock(&st.config).routes.clone();
+                st.speech.refresh(&routes);
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -576,6 +698,13 @@ pub fn run() {
             get_dict,
             save_dict_word,
             delete_dict_word,
+            download_speech_model,
+            cancel_speech_download,
+            delete_speech_model,
+            reload_speech,
+            list_reference_voices,
+            add_reference_voice,
+            delete_reference_voice,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
