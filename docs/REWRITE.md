@@ -1,6 +1,6 @@
 # VRCT-TTS Tauri 2 + Rust 作り直し — 設計メモ
 
-作業ブランチ: `feature/tauri-rewrite`。Python 版 (`main.py` ほか) は P3 で削除するまで残す。
+作業ブランチ: `feature/tauri-rewrite`。Python 版 (`main.py` ほか) と spike/ は P3b で削除済み (必要なら f64d382 以前の履歴を参照)。
 UI モック: https://claude.ai/artifact/TLod71pmUne3m2i6tjjQn9 (メイン / 初回セットアップ / 設定)
 
 ## 決定事項
@@ -12,7 +12,7 @@ UI モック: https://claude.ai/artifact/TLod71pmUne3m2i6tjjQn9 (メイン / 初
 - 多言語 (日本語以外) は Google translate_tts を reqwest で取得し symphonia でデコード (P3)。
 - 「ボイチェン」= 読み上げ型: 自分の発話 (SENT) を VOICEVOX の声で仮想マイク (VB-Cable 等) へ出す。
 
-## P0 で確認済み (spike/)
+## P0 で確認済み (spike/、P3b で削除)
 - `voicevox_core = { git = "https://github.com/VOICEVOX/voicevox_core", tag = "0.17.1", features = ["load-onnxruntime"] }`
   cold build 約13分。rubato 5.1 は `audioadapter-buffers = "5"` を直接依存に要追加。
 - 同梱物: voicevox_onnxruntime.dll 12.3MB / open_jtalk 辞書 103MB / 1 VVM 約60MB。
@@ -94,7 +94,7 @@ text=translation → dst_languages "1".."3" と translation[0..3] が対応。�
 WebSocket は 1 MiB を超えるメッセージ/フレームを受けない。
 
 ## フェーズ
-- P0 ✅ リスク検証 (spike/)
+- P0 ✅ リスク検証 (spike/。P3b で削除)
 - P1 Tauri 雛形 + Rust コア (ws/router/tts/audio/config) + 最小 UI で end-to-end
   - モデル類は環境変数 `VRCT_TTS_VV_DIR` (無ければ `<app_data>/voicevox`) から読む。`list_voice_models` は読み込み済みモデルのみ返す。
     `download_voice_models` は未実装エラー、`devices_changed` は未発行 (P2)。日本語以外・google は LogItem error "P3" (P3a で実装)。
@@ -144,4 +144,11 @@ WebSocket は 1 MiB を超えるメッセージ/フレームを受けない。
     既定2ルートの名前は config に日本語で入っているので、名前を変えていなければ表示言語の名前で出す (`routeName`)。キャラ名・クレジットは翻訳しない。
   - 設定は 接続 / 声とエンジン / 読み方辞書 / 出力デバイス / 表示・言語 / クレジット・規約。声選択に「Google (すべての言語)」と試聴ボタン、
     下に「日本語: キャラ名 / 他言語: Google」。試聴の定型文は表示言語によらず日本語。
-- P3b NSIS + GitHub Actions、Python 版と spike/ 削除、README
+- P3b ✅ NSIS + GitHub Actions、Python 版と spike/ 削除、README
+  - バージョン 2.0.0 (package.json / src-tauri/Cargo.toml / tauri.conf.json の3箇所)。
+  - bundle は NSIS のみ、`installMode: currentUser` (管理者権限不要、`%LOCALAPPDATA%\VRCT-TTS` へ)、言語 Japanese/English。
+    旧版 config.json の自動移行は exe と同じフォルダにある場合のみなので、インストーラー版では手でコピーしない限り移行されない (README に記載)。
+  - `.github/workflows/release.yml`: `v*` タグ push → windows-latest、Node 22 + Rust stable、Swatinem/rust-cache、npm ci → tauri build →
+    `bundle/nsis/*-setup.exe` を softprops/action-gh-release@v2 で Release に添付。タグと version 3箇所の一致を先に検査。
+    voicevox_core の git 取得は `CARGO_NET_GIT_FETCH_WITH_CLI=true`。
+  - fonts/ (旧 UI 用 Noto Sans JP) は新 UI で未使用のため削除。img/ はアイコン元として残す。

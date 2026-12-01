@@ -8,6 +8,6 @@ export default defineConfig({
     server: {
         port: 1430,
         strictPort: true,
-        watch: { ignored: ["**/src-tauri/**", "**/spike/**"] },
+        watch: { ignored: ["**/src-tauri/**"] },
     },
 });
