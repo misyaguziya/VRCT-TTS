@@ -4,7 +4,6 @@ import {
     appStateAtom, errorAtom, routeName, useCall, useDeleteRoute, useDevices, useOpenSettings, useSaveRoute, useT, voiceModelsAtom,
 } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
-import { TitleBar } from "../common/TitleBar.jsx";
 import { Icon } from "../common/Icon.jsx";
 import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
@@ -28,7 +27,6 @@ export const Main = () => {
     const [expanded, setExpanded] = useState(null);
     return (
         <div className={s.page}>
-            <TitleBar />
             <header className={s.header}>
                 <ConnDot connection={state.connection} onOpenSettings={() => openSettings("connection")} />
                 <div className={s.header_right}>

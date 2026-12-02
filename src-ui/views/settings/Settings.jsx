@@ -7,7 +7,7 @@ import {
     appStateAtom, errorAtom, langAtom, routeName, settingsPageAtom, speechEngine, useCall, useSaveRoute, useSetLanguage, useT, viewAtom,
     voiceModelsAtom,
 } from "../../store.js";
-import { TitleBar } from "../common/TitleBar.jsx";
+import { useNavigationMotion } from "../common/useNavigationMotion.js";
 import { Icon } from "../common/Icon.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { EngineChip } from "../common/EngineChip.jsx";
@@ -32,9 +32,9 @@ export const Settings = () => {
     const error = useAtomValue(errorAtom);
     const [page, setPage] = useAtom(settingsPageAtom);
     const { body: Body, desc, note } = SECTIONS[page];
+    const contentRef = useNavigationMotion(Object.keys(SECTIONS).indexOf(page), "y");
     return (
         <div className={s.page}>
-            <TitleBar title={T.settings_title} />
             <div className={s.layout}>
                 <aside className={s.sidebar}>
                     <button type="button" className={s.back} onClick={() => setView("main")}>
@@ -50,7 +50,7 @@ export const Settings = () => {
                         ))}
                     </nav>
                 </aside>
-                <main key={page} className={s.content}>
+                <main key={page} className={s.content} ref={contentRef}>
                     <div>
                         <h1 className={s.h1}>{T.nav[page]}</h1>
                         <p className={s.desc}>{T[desc]}</p>

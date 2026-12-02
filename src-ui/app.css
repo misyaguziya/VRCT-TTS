@@ -8,6 +8,17 @@ body {
     font-size: 1.4rem;
 }
 
+#root {
+    display: flex;
+    flex-direction: column;
+}
+
+.app-view {
+    flex: 1;
+    min-height: 0;
+    overflow: clip;
+}
+
 input, select, textarea, button {
     color: inherit;
     font: inherit;

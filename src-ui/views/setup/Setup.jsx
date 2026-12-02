@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { appStateAtom, errorAtom, installedStyles, useSaveRoute, useT, viewAtom, voiceModelsAtom } from "../../store.js";
-import { TitleBar } from "../common/TitleBar.jsx";
+import { useNavigationMotion } from "../common/useNavigationMotion.js";
 import { Icon } from "../common/Icon.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
@@ -13,6 +13,7 @@ import s from "./Setup.module.css";
 export const Setup = () => {
     const T = useT();
     const [step, setStep] = useState(0);
+    const bodyRef = useNavigationMotion(step);
     const engine = useAtomValue(appStateAtom).engine;
     const error = useAtomValue(errorAtom);
     const [waiting, setWaiting] = useState(false);
@@ -28,7 +29,6 @@ export const Setup = () => {
     const titles = [[T.setup1_title, T.setup1_desc], [T.setup2_title, T.setup2_desc], [T.setup3_title, T.setup3_desc]];
     return (
         <div className={s.page}>
-            <TitleBar />
             <div className={s.head}>
                 <ol className={s.steps} aria-label={T.setup_steps_label}>
                     {T.setup_steps.map((name, i) => (
@@ -44,7 +44,7 @@ export const Setup = () => {
                 </div>
                 <ErrorBox message={error} />
             </div>
-            <div className={s.body}>
+            <div key={step} className={s.body} ref={bodyRef}>
                 {step === 0 && <ConnectionForm />}
                 {step === 1 && (
                     <VoiceModels initial={["0.vvm"]} downloadLabel={T.download_next} onDone={() => setWaiting(true)} />
