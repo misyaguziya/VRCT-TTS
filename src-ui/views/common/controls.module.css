@@ -68,14 +68,24 @@
     cursor: text;
 }
 
+.range_control {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
 .range {
-    flex: 1 1 10rem;
+    flex: 1;
+    min-width: 0;
     accent-color: var(--primary_300_color);
 }
 
 .range_value {
     font-size: 1.2rem;
-    width: 4.8rem;
+    font-variant-numeric: tabular-nums;
+    flex: 0 0 4.8rem;
     text-align: right;
 }
 

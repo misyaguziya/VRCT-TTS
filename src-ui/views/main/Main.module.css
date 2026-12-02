@@ -227,6 +227,12 @@
     color: var(--dark_400_color);
 }
 
+.chip_other {
+    max-width: min(30%, 14rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .item_body {
     flex: 1;
     min-width: 0;

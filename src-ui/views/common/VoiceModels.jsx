@@ -73,10 +73,8 @@ export const VoiceModels = ({ onDone, initial = [], downloadLabel }) => {
                                 <span className={s.name}>{m.characters.map((ch) => ch.name).join(" / ")}</span>
                                 <span className={s.meta}>
                                     {m.vvm} · {T.styles_count(m.characters.reduce((a, ch) => a + ch.styles.length, 0))}
+                                    {m.installed ? ` · ${T.installed}` : m.sizeBytes ? ` · ${T.size_mb(mb(m.sizeBytes))}` : ""}
                                 </span>
-                            </span>
-                            <span className={s.meta}>
-                                {m.installed ? T.installed : m.sizeBytes ? T.size_mb(mb(m.sizeBytes)) : ""}
                             </span>
                         </label>
                     </li>
@@ -121,23 +119,26 @@ const Terms = ({ agreed, setAgreed, disabled }) => {
     ];
     return (
         <div className={s.terms}>
-            {items.map(([key, name, text]) => (
-                <div key={key} className={s.term}>
-                    <details>
-                        <summary className={s.summary}>{name} — {T.show_terms}</summary>
+            <details>
+                <summary className={s.summary}>{T.review_terms}</summary>
+                {items.map(([key, name, text]) => (
+                    <div key={key} className={s.term}>
+                        <div className={s.term_row}>
+                            <strong>{name}</strong>
+                            <button type="button" className={c.link} onClick={() => invoke("open_url", { url: OFFICIAL[key] })}>
+                                {T.open_official}
+                            </button>
+                        </div>
                         <pre className={s.terms_text} tabIndex={0}>{text ?? localizeError(terms?.error, T) ?? T.terms_loading}</pre>
-                    </details>
-                    <div className={s.term_row}>
-                        <label className={c.check}>
-                            <input type="checkbox" checked={agreed[key]} disabled={disabled}
-                                onChange={(e) => setAgreed({ ...agreed, [key]: e.target.checked })} />
-                            {T.agree(name)}
-                        </label>
-                        <button type="button" className={c.link} onClick={() => invoke("open_url", { url: OFFICIAL[key] })}>
-                            {T.open_official}
-                        </button>
                     </div>
-                </div>
+                ))}
+            </details>
+            {items.map(([key, name]) => (
+                <label key={key} className={c.check}>
+                    <input type="checkbox" checked={agreed[key]} disabled={disabled}
+                        onChange={(e) => setAgreed({ ...agreed, [key]: e.target.checked })} />
+                    {T.agree(name)}
+                </label>
             ))}
         </div>
     );

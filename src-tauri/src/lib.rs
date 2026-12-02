@@ -309,23 +309,30 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>())).await.map_err(|e| AppError::from(e.to_string()))?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedConnection {
+    ws_url: String,
+    has_token: bool,
+}
+
 #[tauri::command]
-async fn set_connection(app: AppHandle, url: String, token: Option<String>) -> Result<(), AppError> {
+async fn set_connection(app: AppHandle, url: String, token: Option<String>) -> Result<SavedConnection, AppError> {
     // TLS の feature を入れていないので ws:// のみ (VRCT はローカルの ws://)
-    if !url.trim().starts_with("ws://") {
-        return Err(coded(Code::UrlWs, "url must start with ws://").into());
-    }
+    ws::parse_endpoint(url.trim())?;
     // URL に貼られた ?token= は設定の token として保存し、URL からは外す (表示に token を出さない)
     let (url, url_token) = ws::split_token(url.trim());
+    let token = url_token.or(token).map(|t| ws::normalize_token(&url, &t).map(|v| v.into_owned())).transpose()?;
     blocking(app, |st| {
         st.save_config(|c| {
             c.ws_url = url;
-            if let Some(t) = url_token.or(token) {
+            if let Some(t) = token {
                 c.ws_token = t;
             }
         })?;
         st.reconnect();
-        Ok(())
+        let c = lock(&st.config);
+        Ok(SavedConnection { ws_url: c.ws_url.clone(), has_token: !c.ws_token.is_empty() })
     })
     .await
 }
@@ -619,14 +626,20 @@ pub fn run() {
             let config_path = data_dir.join("config.json");
             // 旧 Python 版は exe と同じフォルダの config.json
             let legacy = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("config.json")));
-            let (config, config_path) = match Config::load(&config_path, legacy, audio::find_cable_input()) {
+            let (mut config, config_path) = match Config::load(&config_path, legacy, audio::find_cable_input()) {
                 Ok(c) => (c, Some(config_path)),
                 Err(e) => {
                     eprintln!("warning: {e:#}; starting with defaults and not saving config.json");
                     (Config::default(), None)
                 }
             };
-            if let Some(p) = config_path.as_ref().filter(|p| !p.exists())
+            let repaired = if let Ok(std::borrow::Cow::Owned(token)) = ws::normalize_token(&config.ws_url, &config.ws_token) {
+                config.ws_token = token;
+                true
+            } else {
+                false
+            };
+            if let Some(p) = config_path.as_ref().filter(|p| repaired || !p.exists())
                 && let Err(e) = config.save(p)
             {
                 eprintln!("warning: config.json save failed: {e:#}");

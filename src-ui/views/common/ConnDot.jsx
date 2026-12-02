@@ -11,7 +11,7 @@ export const ConnDot = ({ connection, onOpenSettings }) => {
             <span className={`${s.dot} ${s[connection.state]}`} aria-hidden="true" />
             <div className={s.text}>
                 <span className={s.label} role="status">{T.conn[connection.state]}</span>
-                <span className={s.sub}>{host} · {T.conn_sub_auto}</span>
+                <span className={s.sub}>{host}{connection.state !== "forbidden" && connection.state !== "disconnected" && ` · ${T.conn_sub_auto}`}</span>
                 {hint && (
                     <span className={s.hint}>
                         {hint}{" "}

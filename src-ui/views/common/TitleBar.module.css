@@ -17,21 +17,14 @@
     letter-spacing: 0.04em;
 }
 
-.back {
-    color: var(--dark_500_color);
-    font-size: 1.4rem;
-    padding: 0 0.4rem;
-
-    &:hover {
-        color: var(--dark_basic_text_color);
-    }
-}
-
 .buttons {
     display: flex;
 }
 
 .button {
+    display: grid;
+    place-items: center;
+    font: 1rem/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
     width: 4.4rem;
     height: 3.2rem;
     color: var(--dark_500_color);

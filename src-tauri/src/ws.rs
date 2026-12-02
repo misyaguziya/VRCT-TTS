@@ -1,6 +1,6 @@
 //! VRCT の WebSocket を購読する。切れたら指数バックオフ (1→30s) で再接続、403 (token 不一致) では止まる。
 
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use futures_util::StreamExt as _;
 use tauri::async_runtime::JoinHandle;
@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error, Message};
 
-use crate::{AppState, ConnState, lock};
+use crate::{AppError, AppState, Code, ConnState, coded, lock};
 
 /// VRCT のメッセージは数 KB。巨大フレームでメモリを食われないよう上限を置く
 const MAX_MESSAGE: usize = 1 << 20;
@@ -23,9 +23,17 @@ async fn run(app: AppHandle) {
         let c = lock(&st.config);
         (c.ws_url.clone(), c.ws_token.clone())
     };
-    let target = with_token(&url, &token);
     // UI / event / ログには token を出さない
     let shown = split_token(&url).0;
+    // 古い保存設定に、別の接続先用の URL が token として残っていても送らない。
+    let Ok(token) = normalize_token(&shown, &token) else {
+        st.set_connection(ConnState::Forbidden, &shown);
+        return;
+    };
+    let Ok(target) = with_token(&url, &token) else {
+        st.set_connection(ConnState::Disconnected, &shown);
+        return;
+    };
     let ws_config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
     let mut backoff = 1;
     st.set_connection(ConnState::Connecting, &shown);
@@ -46,7 +54,7 @@ async fn run(app: AppHandle) {
                     }
                 }
             }
-            Err(Error::Http(resp)) if resp.status() == 403 => {
+            Err(Error::Http(resp)) if matches!(resp.status().as_u16(), 401 | 403) => {
                 st.set_connection(ConnState::Forbidden, &shown);
                 return;
             }
@@ -58,25 +66,37 @@ async fn run(app: AppHandle) {
     }
 }
 
-/// VRCT は `?token=` で認証する。URL に既に非空の token があればそれを使い (旧版と同じ)、
-/// 無ければ設定の token を URL エンコードして #fragment の前に付ける。
-pub fn with_token(url: &str, token: &str) -> String {
-    let (stripped, existing) = split_token(url);
-    if token.is_empty() || existing.is_some() {
-        return url.to_owned();
+/// VRCT のコピー機能は token 付きの URL を返す。token 欄に貼られた場合は
+/// 接続先が一致するときだけ中身を使い、別のサーバーには渡さない。
+pub fn normalize_token<'a>(endpoint: &str, token: &'a str) -> Result<Cow<'a, str>, AppError> {
+    let pasted = token.trim();
+    if !pasted.starts_with("ws://") && !pasted.starts_with("wss://") {
+        return Ok(Cow::Borrowed(token));
     }
-    let url = stripped.as_str(); // 空の `token=` を除いたもの
-    let enc: String = token
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect();
-    let (base, frag) = url.split_once('#').map_or((url, None), |(b, f)| (b, Some(f)));
-    let sep = if base.contains('?') { "&" } else { "?" };
-    let frag = frag.map(|f| format!("#{f}")).unwrap_or_default();
-    format!("{base}{sep}token={enc}{frag}")
+    let (address, embedded) = split_token(pasted);
+    if let (Ok(expected), Ok(actual), Some(value)) = (tauri::Url::parse(endpoint), tauri::Url::parse(&address), embedded)
+        && expected == actual
+    {
+        return Ok(Cow::Owned(value));
+    }
+    Err(coded(Code::TokenUrl, "Paste the WebSocket URL copied from VRCT into the URL field.").into())
+}
+
+pub fn parse_endpoint(url: &str) -> Result<tauri::Url, AppError> {
+    tauri::Url::parse(url).ok().filter(|u| u.scheme() == "ws" && u.has_host())
+        .ok_or_else(|| coded(Code::UrlWs, "Enter a valid ws:// URL.").into())
+}
+
+/// URL の直列化でルートパスの / を補い、HTTP に送らないフラグメントを外す。
+fn with_token(url: &str, token: &str) -> Result<tauri::Url, AppError> {
+    let (address, embedded) = split_token(url);
+    let mut target = parse_endpoint(&address)?;
+    target.set_fragment(None);
+    let token = embedded.as_deref().unwrap_or(token);
+    if !token.is_empty() {
+        target.query_pairs_mut().append_pair("token", token);
+    }
+    Ok(target)
 }
 
 /// URL から `token=` クエリを取り除き、(token 抜きの URL, デコード済みの非空 token) を返す。
@@ -113,6 +133,10 @@ fn percent_decode(s: &str) -> String {
     while i < b.len() {
         let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
         match (b[i], hex) {
+            (b'+', _) => {
+                out.push(b' ');
+                i += 1;
+            }
             (b'%', Some(v)) => {
                 out.push(v);
                 i += 3;
@@ -131,19 +155,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_in_url() {
-        assert_eq!(with_token("ws://h:1", ""), "ws://h:1");
-        assert_eq!(with_token("ws://h:1", "a&b =/"), "ws://h:1?token=a%26b%20%3D%2F");
-        assert_eq!(with_token("ws://h:1/p", "日本"), "ws://h:1/p?token=%E6%97%A5%E6%9C%AC");
-        assert_eq!(with_token("ws://h:1/?x=1", "t"), "ws://h:1/?x=1&token=t");
-        assert_eq!(with_token("ws://h:1/?x=1#f", "t"), "ws://h:1/?x=1&token=t#f");
-        assert_eq!(with_token("ws://h:1#f", "t"), "ws://h:1?token=t#f");
-        // 貼り付け URL に token があれば設定の token は付けない。空の token= は無いのと同じ
-        assert_eq!(with_token("ws://h:1/?token=u", "t"), "ws://h:1/?token=u");
-        assert_eq!(with_token("ws://h:1/?token=", "t"), "ws://h:1/?token=t");
+    fn copied_url_in_token_field() {
+        let url = "ws://127.0.0.1:2231";
+        assert_eq!(normalize_token(url, "plain").unwrap(), "plain");
+        assert_eq!(normalize_token(url, " a&b ").unwrap(), " a&b ");
+        assert_eq!(normalize_token(url, "ws://127.0.0.1:2231/?token=a%26b").unwrap(), "a&b");
+        assert!(normalize_token(url, "ws://127.0.0.1:2299/?token=a").is_err());
+        assert!(normalize_token(url, "ws://127.0.0.1:2231/?token=").is_err());
+    }
 
-        for t in ["a&b =/", "日本", "%zz"] {
-            assert_eq!(split_token(&with_token("ws://h:1/?x=1#f", t)), ("ws://h:1/?x=1#f".into(), Some(t.into())));
+    #[test]
+    fn token_in_url() {
+        let target = |url: &str, token: &str| with_token(url, token).unwrap().to_string();
+        assert_eq!(target("ws://h:1", ""), "ws://h:1/");
+        assert_eq!(target("ws://h:1", "a&b =/"), "ws://h:1/?token=a%26b+%3D%2F");
+        assert_eq!(target("ws://h:1/p", "日本"), "ws://h:1/p?token=%E6%97%A5%E6%9C%AC");
+        assert_eq!(target("ws://h:1/?x=1#f", "t"), "ws://h:1/?x=1&token=t");
+        assert_eq!(target("ws://h:1#f", "t"), "ws://h:1/?token=t");
+        // 貼り付け URL に token があれば設定の token は付けない。空の token= は無いのと同じ
+        assert_eq!(target("ws://h:1/?token=u", "t"), "ws://h:1/?token=u");
+        assert_eq!(target("ws://h:1/?token=", "t"), "ws://h:1/?token=t");
+
+        for t in ["a&b =/", "日本", "%zz", "a+b"] {
+            assert_eq!(split_token(&target("ws://h:1/?x=1#f", t)), ("ws://h:1/?x=1".into(), Some(t.into())));
         }
         assert_eq!(split_token("ws://h:1/?token=&x=1"), ("ws://h:1/?x=1".into(), None));
         assert_eq!(split_token("ws://h:1"), ("ws://h:1".into(), None));

@@ -168,11 +168,11 @@ export const DebouncedRange = ({ id, value, min, max, step, onCommit, format }) 
         timer.current = setTimeout(() => commit.current(n), 300);
     };
     return (
-        <>
+        <div className={c.range_control}>
             <input id={id} type="range" className={c.range} min={min} max={max} step={step} value={v}
                 onChange={(e) => change(Number(e.target.value))} />
             <span className={c.range_value}>{format(v)}</span>
-        </>
+        </div>
     );
 };
 

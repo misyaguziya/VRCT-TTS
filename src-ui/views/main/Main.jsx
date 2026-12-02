@@ -200,7 +200,7 @@ const LogList = ({ log, routes }) => {
                     const ch = logChip(i, routes, T);
                     return (
                         <li key={i.id} className={i.status === "playing" ? s.item_playing : s.item}>
-                            <span className={`${s.chip} ${ch.cls}`}>{ch.text}</span>
+                            <span className={`${s.chip} ${ch.cls}`} title={i.msgType ? undefined : ch.text}>{ch.text}</span>
                             <span className={s.item_body}>
                                 <span className={active.includes(i) ? s.item_text : s.item_text_done}>{i.text}</span>
                                 {i.error && <span className={s.item_error} title={errorText(i.error)}>{localizeError(i.error, T)}</span>}

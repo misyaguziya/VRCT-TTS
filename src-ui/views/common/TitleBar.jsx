@@ -1,20 +1,40 @@
+import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useT } from "../../store.js";
 import s from "./TitleBar.module.css";
 
-/** decorations: false の自前タイトルバー。`onBack` があれば左に戻るボタン */
-export const TitleBar = ({ title, onBack }) => {
+export const TitleBar = ({ title }) => {
     const T = useT();
-    const win = getCurrentWindow();
+    const [win] = useState(getCurrentWindow);
+    const [maximized, setMaximized] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        const refresh = () => win.isMaximized().then((value) => {
+            if (active) setMaximized(value);
+        }).catch(console.error);
+        refresh();
+        window.addEventListener("resize", refresh);
+        return () => {
+            active = false;
+            window.removeEventListener("resize", refresh);
+        };
+    }, [win]);
+
+    const sizeLabel = maximized ? T.restore_window : T.maximize;
     return (
         <header className={s.bar} data-tauri-drag-region>
-            <div className={s.title} data-tauri-drag-region>
-                {onBack && <button type="button" className={s.back} onClick={onBack} aria-label={T.back_to_main}>←</button>}
-                <span data-tauri-drag-region>{title ?? T.app_name}</span>
-            </div>
+            <span className={s.title} data-tauri-drag-region>{title ?? T.app_name}</span>
             <div className={s.buttons}>
-                <button type="button" className={s.button} onClick={() => win.minimize()} aria-label={T.minimize}>—</button>
-                <button type="button" className={s.close} onClick={() => win.close()} aria-label={T.close}>✕</button>
+                <button type="button" className={s.button} onClick={() => win.minimize()} aria-label={T.minimize} title={T.minimize}>
+                    <span aria-hidden="true">&#xE921;</span>
+                </button>
+                <button type="button" className={s.button} onClick={() => win.toggleMaximize()} aria-label={sizeLabel} title={sizeLabel}>
+                    <span aria-hidden="true">{maximized ? "\uE923" : "\uE922"}</span>
+                </button>
+                <button type="button" className={s.close} onClick={() => win.close()} aria-label={T.close} title={T.close}>
+                    <span aria-hidden="true">&#xE8BB;</span>
+                </button>
             </div>
         </header>
     );

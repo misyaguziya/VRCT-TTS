@@ -48,6 +48,7 @@ pub enum Code {
     Consent,
     // 接続
     UrlWs,
+    TokenUrl,
 }
 
 /// コードつきのエラー。anyhow::Error に入れて運び、`AppError::from` で取り出す

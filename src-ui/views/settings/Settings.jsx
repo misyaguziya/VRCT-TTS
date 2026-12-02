@@ -33,18 +33,23 @@ export const Settings = () => {
     const { body: Body, desc, note } = SECTIONS[page];
     return (
         <div className={s.page}>
-            <TitleBar title={T.settings_title} onBack={() => setView("main")} />
+            <TitleBar title={T.settings_title} />
             <div className={s.layout}>
-                <nav className={s.nav} aria-label={T.nav_label}>
-                    {Object.keys(SECTIONS).map((key) => (
-                        <button key={key} type="button" aria-current={page === key ? "page" : undefined}
-                            className={page === key ? s.nav_on : key === "credits" ? s.nav_bottom : s.nav_item}
-                            onClick={() => setPage(key)}>
-                            {T.nav[key]}
-                        </button>
-                    ))}
-                </nav>
-                <main className={s.content}>
+                <aside className={s.sidebar}>
+                    <button type="button" className={s.back} onClick={() => setView("main")}>
+                        <span aria-hidden="true">←</span> {T.back_to_main}
+                    </button>
+                    <nav className={s.nav} aria-label={T.nav_label}>
+                        {Object.keys(SECTIONS).map((key) => (
+                            <button key={key} type="button" aria-current={page === key ? "page" : undefined}
+                                className={key === "credits" ? s.nav_bottom : s.nav_item}
+                                onClick={() => setPage(key)}>
+                                {T.nav[key]}
+                            </button>
+                        ))}
+                    </nav>
+                </aside>
+                <main key={page} className={s.content}>
                     <div>
                         <h1 className={s.h1}>{T.nav[page]}</h1>
                         <p className={s.desc}>{T[desc]}</p>
@@ -154,11 +159,11 @@ const Dictionary = () => {
                 )}</Row>
                 <p className={c.hint_wide}>{T.dict_accent_hint}</p>
                 <Row label={T.dict_priority} wide>{(id) => (
-                    <>
+                    <div className={c.range_control}>
                         <input id={id} type="range" className={c.range} min={0} max={10} step={1} value={form.priority}
                             onChange={set("priority")} />
                         <span className={c.range_value}>{form.priority}</span>
-                    </>
+                    </div>
                 )}</Row>
                 <p className={c.hint_wide}>{T.dict_priority_hint}</p>
                 <ErrorBox message={error} />
@@ -172,17 +177,21 @@ const Dictionary = () => {
                 {words.length === 0 && <p className={c.muted}>{T.dict_empty}</p>}
                 <ul className={s.words}>
                     {words.map((w, i) => (
-                        <li key={`${i}${w.surface}`} className={editing === i ? s.word_on : s.word}>
-                            <span className={s.word_surface}>{w.surface}</span>
-                            <span className={s.word_reading}>{w.pronunciation}</span>
-                            <span className={s.word_meta}>{T.dict_accent} {w.accentType} · {T.dict_priority} {w.priority}</span>
-                            <button type="button" className={c.ghost} onClick={() => { setForm(w); setEditing(i); setError(""); }}>
-                                {T.dict_edit}
-                            </button>
-                            <button type="button" className={c.ghost} aria-label={`${T.delete} ${w.surface}`}
-                                onClick={() => run("delete_dict_word", { index: i }).then((ok) => ok && editing !== null && reset())}>
-                                {T.delete}
-                            </button>
+                        <li key={`${i}${w.surface}`} className={editing === i ? s.word_on : s.dict_word}>
+                            <div className={s.word_text}>
+                                <span className={s.word_surface}>{w.surface}</span>
+                                <span className={s.word_reading}>{w.pronunciation}</span>
+                            </div>
+                            <div className={s.word_details}>
+                                <span className={s.word_meta}>{T.dict_accent} {w.accentType} · {T.dict_priority} {w.priority}</span>
+                                <button type="button" className={c.ghost} onClick={() => { setForm(w); setEditing(i); setError(""); }}>
+                                    {T.dict_edit}
+                                </button>
+                                <button type="button" className={c.ghost} aria-label={`${T.delete} ${w.surface}`}
+                                    onClick={() => run("delete_dict_word", { index: i }).then((ok) => ok && editing !== null && reset())}>
+                                    {T.delete}
+                                </button>
+                            </div>
                         </li>
                     ))}
                 </ul>

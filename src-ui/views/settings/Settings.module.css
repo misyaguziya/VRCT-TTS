@@ -10,11 +10,25 @@
     min-height: 0;
 }
 
-.nav {
+.sidebar {
     width: clamp(11.2rem, 28vw, 13.6rem);
     flex-shrink: 0;
     background: var(--dark_975_color);
     padding: 1.2rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    overflow-y: auto;
+}
+
+.back {
+    composes: ghost from "../common/controls.module.css";
+    white-space: normal;
+    padding: 0.6rem 0.4rem;
+}
+
+.nav {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
@@ -35,8 +49,7 @@
     }
 }
 
-.nav_on {
-    composes: nav_item;
+.nav_item[aria-current="page"] {
     background: var(--primary_900_color);
     color: var(--dark_basic_text_color);
     font-weight: 700;
@@ -118,9 +131,32 @@
     background: var(--dark_950_color);
 }
 
-.word_on {
+.dict_word {
     composes: word;
+    flex-wrap: wrap;
+}
+
+.word_on {
+    composes: dict_word;
     outline: 1px solid var(--primary_600_color);
+}
+
+.word_text, .word_details {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.8rem;
+    min-width: 0;
+}
+
+.word_text {
+    flex: 1 1 14rem;
+    overflow-wrap: anywhere;
+}
+
+.word_details {
+    align-items: center;
+    margin-inline-start: auto;
 }
 
 .word_surface {
@@ -130,11 +166,8 @@
 }
 
 .word_reading {
-    flex: 1;
-    min-width: 0;
     font-size: 1.2rem;
     color: var(--dark_350_color);
-    overflow-wrap: anywhere;
     user-select: text;
 }
 
