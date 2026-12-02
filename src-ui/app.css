@@ -1,0 +1,50 @@
+/* 画面共通の土台。各画面の見た目は views/** /*.module.css */
+:root {
+    color-scheme: dark; /* ネイティブ部品 (select の一覧・チェックボックス) を暗色で */
+}
+
+body {
+    background: var(--dark_950_color);
+    font-size: 1.4rem;
+}
+
+#root {
+    display: flex;
+    flex-direction: column;
+}
+
+.app-view {
+    flex: 1;
+    min-height: 0;
+    overflow: clip;
+}
+
+input, select, textarea, button {
+    color: inherit;
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+/* キーボード操作の現在地を必ず見せる */
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--primary_300_color);
+    outline-offset: 1px;
+}
+
+/* ネイティブのファイル選択は固有の幅を持つので、狭い画面ではみ出さないように */
+input[type="file"] {
+    min-width: 0;
+    max-width: 100%;
+}
+
+input::placeholder {
+    color: var(--dark_600_color);
+}
+
+/* reset.css は appearance: none にするので、ネイティブのまま使う部品は戻す */
+input[type="checkbox"], input[type="range"], select, progress {
+    appearance: auto;
+}

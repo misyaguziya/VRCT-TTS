@@ -6,54 +6,60 @@ on:
       - 'v*'
 
 jobs:
-  build:
-    name: Build Application
-    runs-on: windows-latest
-
-    steps:
-    - name: Check out code
-      uses: actions/checkout@v3
-
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        # ローカル開発環境と揃える。'3.x' は最新 Python に追従してしまい
-        # バイナリ依存 (PyAudioWPatch 等) の wheel 未提供でビルドが壊れるため固定。
-        python-version: '3.11'
-
-    - name: Run build script
-      shell: cmd
-      run: |
-        call build.bat
-
-    - name: Create ZIP archive
-      shell: powershell
-      run: |
-        Compress-Archive -Path dist/VRCT-TTS/_internal, dist/VRCT-TTS/VRCT-TTS.exe -DestinationPath dist/VRCT-TTS.zip
-
-    - name: Archive application artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: VRCT-TTS-Windows
-        path: dist/VRCT-TTS.zip
-
   release:
-    name: Create Release
-    needs: build # This job depends on the 'build' job
-    runs-on: ubuntu-latest # Can run on ubuntu as it only deals with GitHub API
+    name: Build and Release
+    runs-on: windows-latest
     permissions:
       contents: write
-    steps:
-    - name: Download artifact
-      uses: actions/download-artifact@v4
-      with:
-        name: VRCT-TTS-Windows
-        path: VRCT-TTS-Windows # Download to this directory
+    env:
+      # voicevox_core は git 依存。libgit2 より git CLI の方が取得が安定する
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
 
-    - name: Create Release and Upload Asset
-      uses: softprops/action-gh-release@v1
-      with:
-        files: VRCT-TTS-Windows/VRCT-TTS.zip # Upload all files from the downloaded artifact
-        tag_name: ${{ github.ref_name }} # Add this line
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Verify version numbers match the tag
+        shell: pwsh
+        run: |
+          $expected = "${{ github.ref_name }}" -replace '^v', ''
+          $versions = @{
+            'package.json'              = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            'src-tauri/tauri.conf.json' = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+            'src-tauri/Cargo.toml'      = if ((Get-Content src-tauri/Cargo.toml -Raw) -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { '(not found)' }
+          }
+          $failed = $false
+          foreach ($file in $versions.Keys) {
+            if ($versions[$file] -ne $expected) {
+              Write-Host "::error::$file version ($($versions[$file])) does not match tag version ($expected)"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installer
+        run: npm run tauri build
+
+      - name: Create Release and Upload Installer
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: src-tauri/target/release/bundle/nsis/*-setup.exe
+          fail_on_unmatched_files: true

@@ -1,6 +1,4 @@
-.venv
-__pycache__
-build
+node_modules
 dist
-config.json
-*.spec
+src-tauri/target
+src-tauri/gen/schemas

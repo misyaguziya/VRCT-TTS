@@ -1,0 +1,333 @@
+/* 余白は 8px (0.8rem) グリッド。細かい所だけ 4px (0.4rem) */
+.row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap; /* 狭いウィンドウでは入力欄をラベルの下へ */
+    gap: 0.8rem;
+}
+
+.head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+}
+
+.box_title {
+    font-size: 1.4rem;
+    font-weight: 700;
+}
+
+.output_head {
+    composes: head;
+    flex-wrap: wrap;
+
+    & h2 {
+        overflow-wrap: anywhere;
+    }
+    & button {
+        flex: none;
+        margin-left: auto;
+    }
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+}
+
+.label {
+    font-size: 1.2rem;
+    color: var(--dark_500_color);
+    width: 6.4rem;
+    flex-shrink: 0;
+}
+
+.label_wide {
+    composes: label;
+    width: 8.8rem;
+}
+
+.field {
+    flex: 1 1 14rem;
+    min-width: 0;
+    background: var(--dark_950_color);
+    border: 1px solid var(--dark_850_color);
+    border-radius: 0.6rem;
+    padding: 0.8rem 1.2rem;
+    font-size: 1.3rem;
+    color: var(--dark_basic_text_color);
+    cursor: pointer;
+
+    &:disabled {
+        color: var(--dark_600_color);
+        cursor: default;
+    }
+    & optgroup {
+        background: var(--dark_900_color);
+        color: var(--dark_500_color);
+    }
+    & option {
+        background: var(--dark_900_color);
+        color: var(--dark_basic_text_color);
+    }
+}
+
+.input {
+    composes: field;
+    cursor: text;
+}
+
+.range_control {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+.range {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--primary_300_color);
+}
+
+.range_value {
+    font-size: 1.2rem;
+    font-variant-numeric: tabular-nums;
+    flex: 0 0 4.8rem;
+    text-align: right;
+}
+
+.segmented {
+    flex: 1 1 14rem;
+    display: flex;
+    background: var(--dark_950_color);
+    border: 1px solid var(--dark_850_color);
+    border-radius: 0.6rem;
+    padding: 0.2rem;
+}
+
+.segment {
+    flex: 1;
+    text-align: center;
+    border-radius: 0.4rem;
+    padding: 0.8rem;
+    font-size: 1.2rem;
+    color: var(--dark_basic_text_color);
+
+    &:hover {
+        background: var(--dark_875_color);
+    }
+}
+
+.segment_on {
+    composes: segment;
+    background: var(--primary_300_color);
+    color: var(--dark_1000_color);
+    font-weight: 700;
+
+    &:hover {
+        background: var(--primary_250_color);
+    }
+}
+
+.icon {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    font: 1.6rem/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    text-align: center;
+    pointer-events: none;
+}
+
+.ghost, .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+}
+
+.ghost {
+    border: 1px solid var(--dark_850_color);
+    color: var(--dark_basic_text_color);
+    border-radius: 0.6rem;
+    padding: 0 1.2rem;
+    min-height: 3.2rem;
+    font-size: 1.2rem;
+    white-space: nowrap;
+
+    &:hover:not(:disabled) {
+        background: var(--dark_875_color);
+    }
+    &:disabled {
+        color: var(--dark_700_color);
+        cursor: default;
+    }
+}
+
+.primary {
+    background: var(--primary_300_color);
+    color: var(--dark_1000_color);
+    border-radius: 0.8rem;
+    padding: 0 2rem;
+    height: 4rem;
+    font-weight: 700;
+    font-size: 1.3rem;
+    white-space: nowrap;
+
+    &:hover:not(:disabled) {
+        background: var(--primary_250_color);
+    }
+    &:disabled {
+        background: var(--dark_800_color);
+        color: var(--dark_600_color);
+        cursor: default;
+    }
+}
+
+.secondary {
+    composes: ghost;
+    border-radius: 0.8rem;
+    height: 4rem;
+    padding: 0 1.6rem;
+    font-size: 1.3rem;
+}
+
+.danger {
+    composes: primary;
+    background: var(--error_bc_color);
+    color: #fff;
+    padding: 0 1.2rem;
+
+    &:hover:not(:disabled) {
+        background: var(--error_bc_active_color);
+    }
+}
+
+.link {
+    color: var(--primary_300_color);
+    white-space: nowrap;
+    font-size: inherit;
+    text-decoration: underline;
+
+    &:hover {
+        color: var(--primary_100_color);
+    }
+}
+
+.box {
+    background: var(--dark_900_color);
+    border-radius: 0.8rem;
+    padding: 1.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+}
+
+.muted {
+    font-size: 1.2rem;
+    color: var(--dark_500_color);
+    line-height: 1.6;
+}
+
+.error {
+    font-size: 1.2rem;
+    color: #f0a0a2;
+    background: #3a1f20;
+    border-radius: 0.6rem;
+    padding: 0.8rem 1.2rem;
+    line-height: 1.5;
+    user-select: text;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.warning {
+    font-size: 1.2rem;
+    color: #f0c890;
+    background: #3a2e1f;
+    border-radius: 0.6rem;
+    padding: 0.8rem 1.2rem;
+    line-height: 1.5;
+}
+
+.check {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    font-size: 1.2rem;
+    cursor: pointer;
+
+    & input {
+        width: 1.8rem;
+        height: 1.8rem;
+        accent-color: var(--primary_300_color);
+        flex-shrink: 0;
+    }
+}
+
+.visually_hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+/* Row の入力欄の下に添える補足 (ラベル幅ぶん字下げ) */
+.hint {
+    font-size: 1.1rem;
+    line-height: 1.5;
+    color: var(--dark_500_color);
+    margin-top: -0.4rem;
+    padding-left: 7.2rem;
+}
+.hint_wide {
+    composes: hint;
+    padding-left: 9.6rem;
+}
+
+/* トグルスイッチ: <input type="checkbox" role="switch"> を描き直す */
+.switch[type="checkbox"] { /* app.css の input[type="checkbox"] { appearance: auto } より強く */
+    appearance: none;
+    position: relative;
+    width: 3.6rem;
+    height: 2rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: var(--dark_800_color);
+    cursor: pointer;
+    transition: background-color 0.15s;
+
+    &::before {
+        content: "";
+        position: absolute;
+        top: 0.2rem;
+        left: 0.2rem;
+        width: 1.6rem;
+        height: 1.6rem;
+        border-radius: 50%;
+        background: var(--dark_400_color);
+        transition: transform 0.15s;
+    }
+    &:checked {
+        background: var(--primary_300_color);
+    }
+    &:checked::before {
+        background: var(--dark_1000_color);
+        transform: translateX(1.6rem);
+    }
+    &:focus-visible {
+        outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+        &::before {
+            transition: none;
+        }
+    }
+}

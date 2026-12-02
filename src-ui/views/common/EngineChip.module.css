@@ -1,0 +1,37 @@
+.chip {
+    font-size: 1.1rem;
+    font-weight: 700;
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    background: var(--dark_850_color);
+    color: var(--dark_400_color);
+}
+
+.ready {
+    background: var(--primary_900_color);
+    color: var(--primary_100_color);
+}
+
+.downloading,
+.loading,
+.warming {
+    background: #3a2e1f;
+    color: #f0c890;
+}
+
+.error,
+.unavailable {
+    background: #3a1f20;
+    color: #f0a0a2;
+}
+
+/* メインのヘッダ: 押すと設定の「声とエンジン」へ */
+.button {
+    border: 1px solid transparent;
+    min-height: 2.4rem;
+
+    &:hover {
+        border-color: currentColor;
+    }
+}
