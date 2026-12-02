@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { appStateAtom, progressAtom, useT, voiceModelsAtom } from "../../store.js";
 import { ErrorBox, controls as c } from "./controls.jsx";
+import { Icon } from "./Icon.jsx";
 import { localizeError } from "../../texts.js";
 import s from "./VoiceModels.module.css";
 
@@ -98,7 +99,7 @@ export const VoiceModels = ({ onDone, initial = [], downloadLabel }) => {
                 <div className={s.actions}>
                     {picked.length === 0 && nothingInstalled && <span className={s.meta}>{T.nothing_selected}</span>}
                     <button type="button" className={c.primary} disabled={!canDownload} onClick={download}>
-                        {busy ? T.downloading : downloadLabel ?? T.download}
+                        <Icon name="download" />{busy ? T.downloading : downloadLabel ?? T.download}
                     </button>
                 </div>
             </div>

@@ -21,6 +21,12 @@
     display: flex;
 }
 
+.logo {
+    width: 2rem;
+    height: 2rem;
+    pointer-events: none;
+}
+
 .button {
     display: grid;
     place-items: center;

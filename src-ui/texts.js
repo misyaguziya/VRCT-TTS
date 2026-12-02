@@ -77,7 +77,7 @@ const ja = {
     msg_types: { SENT: "自分の発話", RECEIVED: "相手の発話", CHAT: "チャット" },
     log_chip: { SENT: "自分", RECEIVED: "相手", CHAT: "チャット" },
 
-    add_route: "＋ ルートを追加",
+    add_route: "ルートを追加",
     new_route: "新しいルート",
     route_name: "名前",
     route_types: "読み上げる発話",
@@ -325,7 +325,7 @@ const en = {
     msg_types: { SENT: "My speech", RECEIVED: "Others' speech", CHAT: "Chat" },
     log_chip: { SENT: "Me", RECEIVED: "Others", CHAT: "Chat" },
 
-    add_route: "+ Add route",
+    add_route: "Add route",
     new_route: "New route",
     route_name: "Name",
     route_types: "Messages to read",
@@ -573,7 +573,7 @@ const ko = {
     msg_types: { SENT: "내 발화", RECEIVED: "상대 발화", CHAT: "채팅" },
     log_chip: { SENT: "나", RECEIVED: "상대", CHAT: "채팅" },
 
-    add_route: "+ 경로 추가",
+    add_route: "경로 추가",
     new_route: "새 경로",
     route_name: "이름",
     route_types: "읽을 발화",
@@ -821,7 +821,7 @@ const zhHant = {
     msg_types: { SENT: "自己的發言", RECEIVED: "對方的發言", CHAT: "聊天" },
     log_chip: { SENT: "自己", RECEIVED: "對方", CHAT: "聊天" },
 
-    add_route: "+ 新增路線",
+    add_route: "新增路線",
     new_route: "新路線",
     route_name: "名稱",
     route_types: "要朗讀的發言",
@@ -1069,7 +1069,7 @@ const zhHans = {
     msg_types: { SENT: "自己的发言", RECEIVED: "对方的发言", CHAT: "聊天" },
     log_chip: { SENT: "自己", RECEIVED: "对方", CHAT: "聊天" },
 
-    add_route: "+ 添加路线",
+    add_route: "添加路线",
     new_route: "新路线",
     route_name: "名称",
     route_types: "要朗读的发言",

@@ -5,6 +5,7 @@ import {
 } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
 import { TitleBar } from "../common/TitleBar.jsx";
+import { Icon } from "../common/Icon.jsx";
 import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
 import { hasMonitor } from "../common/OutputsForm.jsx";
@@ -34,7 +35,7 @@ export const Main = () => {
                     <EngineChip engine={state.engine} short onClick={() => openSettings("voices")} />
                     <SpeechChip speech={state.speech} onClick={() => openSettings("voices")} />
                     <button type="button" className={c.ghost} onClick={() => openSettings("connection")} aria-label={T.open_settings}>
-                        {T.settings}
+                        <Icon name="settings" />{T.settings}
                     </button>
                 </div>
             </header>
@@ -75,7 +76,7 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
                 <h2 className={s.summary_heading}>
                     <button type="button" className={s.summary} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
                         onClick={onToggle} title={expanded ? undefined : T.route_expand_hint}>
-                        <span className={expanded ? s.chevron_open : s.chevron} aria-hidden="true">▸</span>
+                        <Icon name={route.id === "voice_changer" ? "microphone" : "speaker"} className={s.route_icon} />
                         <span className={s.summary_main}>
                             <span className={s.summary_title}>
                                 <span className={s.route_name}>{name}</span>
@@ -83,6 +84,7 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
                             </span>
                             <span className={s.summary_sub}>{voice} → {output}</span>
                         </span>
+                        <Icon name="chevron" className={expanded ? s.chevron_open : s.chevron} />
                     </button>
                 </h2>
                 <Switch checked={route.enabled} label={name} onChange={(enabled) => save({ ...route, enabled })} />
@@ -127,7 +129,7 @@ const AddRoute = ({ routes }) => {
     const [name, setName] = useState("");
     const [types, setTypes] = useState(["CHAT"]);
     if (!open) {
-        return <button type="button" className={s.add_route} onClick={() => setOpen(true)}>{T.add_route}</button>;
+        return <button type="button" className={s.add_route} onClick={() => setOpen(true)}><Icon name="add" />{T.add_route}</button>;
     }
     const toggle = (t) => setTypes((prev) => MSG_TYPES.filter((x) => (x === t ? !prev.includes(t) : prev.includes(x))));
     const base = routes.find((r) => r.id === "reader") ?? routes[0];
@@ -235,8 +237,8 @@ const SpeakBar = ({ routes }) => {
             <label htmlFor="speak_text" className={c.visually_hidden}>{T.speak_label}</label>
             <input id="speak_text" className={s.speak_input} value={text} onChange={(e) => setText(e.target.value)}
                 placeholder={T.speak_placeholder(route ? routeName(route, T) : "")} />
-            <button type="submit" className={c.primary} disabled={!text.trim()}>{T.speak}</button>
-            <button type="button" className={c.danger} onClick={() => call("stop_all")} aria-label={T.stop_all}>{T.stop}</button>
+            <button type="submit" className={c.primary} disabled={!text.trim()}><Icon name="speaker" />{T.speak}</button>
+            <button type="button" className={c.danger} onClick={() => call("stop_all")} aria-label={T.stop_all}><Icon name="stop" />{T.stop}</button>
         </form>
     );
 };

@@ -8,6 +8,7 @@ import {
     voiceModelsAtom,
 } from "../../store.js";
 import { TitleBar } from "../common/TitleBar.jsx";
+import { Icon } from "../common/Icon.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
@@ -17,12 +18,12 @@ import { DebouncedRange, ErrorBox, Row, VoiceHint, VoiceSelect, controls as c, h
 import s from "./Settings.module.css";
 
 const SECTIONS = {
-    connection: { desc: "connection_desc", body: () => <ConnectionForm /> },
-    voices: { desc: "voices_desc", body: () => <Voices /> },
-    dictionary: { desc: "dictionary_desc", body: () => <Dictionary /> },
-    outputs: { desc: "outputs_desc", body: () => <OutputsForm />, note: "devices_note" },
-    display: { desc: "display_desc", body: () => <Display /> },
-    credits: { desc: "credits_desc", body: () => <Credits /> },
+    connection: { icon: "link", desc: "connection_desc", body: () => <ConnectionForm /> },
+    voices: { icon: "microphone", desc: "voices_desc", body: () => <Voices /> },
+    dictionary: { icon: "book", desc: "dictionary_desc", body: () => <Dictionary /> },
+    outputs: { icon: "headphones", desc: "outputs_desc", body: () => <OutputsForm />, note: "devices_note" },
+    display: { icon: "display", desc: "display_desc", body: () => <Display /> },
+    credits: { icon: "info", desc: "credits_desc", body: () => <Credits /> },
 };
 
 export const Settings = () => {
@@ -37,14 +38,14 @@ export const Settings = () => {
             <div className={s.layout}>
                 <aside className={s.sidebar}>
                     <button type="button" className={s.back} onClick={() => setView("main")}>
-                        <span aria-hidden="true">←</span> {T.back_to_main}
+                        <Icon name="back" />{T.back_to_main}
                     </button>
                     <nav className={s.nav} aria-label={T.nav_label}>
-                        {Object.keys(SECTIONS).map((key) => (
+                        {Object.entries(SECTIONS).map(([key, section]) => (
                             <button key={key} type="button" aria-current={page === key ? "page" : undefined}
                                 className={key === "credits" ? s.nav_bottom : s.nav_item}
                                 onClick={() => setPage(key)}>
-                                {T.nav[key]}
+                                <Icon name={section.icon} /><span>{T.nav[key]}</span>
                             </button>
                         ))}
                     </nav>

@@ -2,6 +2,7 @@
 import { useAtomValue } from "jotai";
 import { appStateAtom, devicesAtom, routeName, useCall, useDevices, useSaveRoute, useT } from "../../store.js";
 import { DebouncedRange, DeviceSelect, Row, controls as c, setOutput } from "./controls.jsx";
+import { Icon } from "./Icon.jsx";
 
 /** モニターはボイチェン (自分の発話を仮想マイクへ出す) のときだけ意味がある */
 export const hasMonitor = (route) => route.types.includes("SENT");
@@ -20,10 +21,10 @@ export const OutputsForm = ({ withVolume = true }) => {
             const dev = devices.find((d) => (main ? d.id === main : d.isDefault));
             return (
                 <section key={route.id} className={c.box} aria-label={routeName(route, T)}>
-                    <div className={c.head}>
+                    <div className={c.output_head}>
                         <h2 className={c.box_title}>{routeName(route, T)}</h2>
                         <button type="button" className={c.ghost} onClick={() => call("test_tone", { deviceId: main })}>
-                            {T.test_tone}
+                            <Icon name="play" />{T.test_tone}
                         </button>
                     </div>
                     <Row label={T.output} wide>{(id) => (

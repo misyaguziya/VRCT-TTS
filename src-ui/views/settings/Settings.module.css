@@ -11,7 +11,7 @@
 }
 
 .sidebar {
-    width: clamp(11.2rem, 28vw, 13.6rem);
+    width: clamp(13.2rem, 28vw, 13.6rem);
     flex-shrink: 0;
     background: var(--dark_975_color);
     padding: 1.2rem 0.8rem;
@@ -35,13 +35,15 @@
 }
 
 .nav_item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
     width: 100%;
     text-align: left;
     color: var(--dark_350_color);
     font-size: 1.3rem;
     line-height: 1.4;
-    padding: 0.8rem 1.2rem;
+    padding: 0.8rem 0.6rem;
     border-radius: 0.6rem;
 
     &:hover {

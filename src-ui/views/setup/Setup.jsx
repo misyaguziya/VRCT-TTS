@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { appStateAtom, errorAtom, installedStyles, useSaveRoute, useT, viewAtom, voiceModelsAtom } from "../../store.js";
 import { TitleBar } from "../common/TitleBar.jsx";
+import { Icon } from "../common/Icon.jsx";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
@@ -60,11 +61,11 @@ const Nav = ({ step, setStep, engineReady }) => {
     const setView = useSetAtom(viewAtom);
     return (
         <div className={s.nav}>
-            {step > 0 && <button type="button" className={c.secondary} onClick={() => setStep(step - 1)}>{T.prev}</button>}
-            {step === 0 && <button type="button" className={c.primary} onClick={() => setStep(1)}>{T.next}</button>}
+            {step > 0 && <button type="button" className={c.secondary} onClick={() => setStep(step - 1)}><Icon name="back" />{T.prev}</button>}
+            {step === 0 && <button type="button" className={c.primary} onClick={() => setStep(1)}>{T.next}<Icon name="forward" /></button>}
             {/* 2 は VoiceModels の「ダウンロードして次へ」で進む。インストール済みなら DL せず進める */}
-            {step === 1 && engineReady && <button type="button" className={c.primary} onClick={() => setStep(2)}>{T.next}</button>}
-            {step === 2 && <button type="button" className={c.primary} onClick={() => setView("main")}>{T.finish}</button>}
+            {step === 1 && engineReady && <button type="button" className={c.primary} onClick={() => setStep(2)}>{T.next}<Icon name="forward" /></button>}
+            {step === 2 && <button type="button" className={c.primary} onClick={() => setView("main")}><Icon name="check" />{T.finish}</button>}
         </div>
     );
 };

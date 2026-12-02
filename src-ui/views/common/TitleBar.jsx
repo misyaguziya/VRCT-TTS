@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useT } from "../../store.js";
+import appIcon from "../../../src-tauri/icons/128x128.png?inline";
 import s from "./TitleBar.module.css";
 
 export const TitleBar = ({ title }) => {
@@ -24,7 +25,10 @@ export const TitleBar = ({ title }) => {
     const sizeLabel = maximized ? T.restore_window : T.maximize;
     return (
         <header className={s.bar} data-tauri-drag-region>
-            <span className={s.title} data-tauri-drag-region>{title ?? T.app_name}</span>
+            <span className={s.title} data-tauri-drag-region>
+                <img className={s.logo} src={appIcon} alt="" draggable={false} />
+                {title ?? T.app_name}
+            </span>
             <div className={s.buttons}>
                 <button type="button" className={s.button} onClick={() => win.minimize()} aria-label={T.minimize} title={T.minimize}>
                     <span aria-hidden="true">&#xE921;</span>

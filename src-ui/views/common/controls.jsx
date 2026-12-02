@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
+import { Icon } from "./Icon.jsx";
 import c from "./controls.module.css";
 
 export { c as controls };
@@ -108,7 +109,7 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
             </select>
             <button type="button" className={c.ghost} title={T.preview_title} disabled={!known}
                 onClick={() => call("speak", { text: PREVIEW_TEXT, routeId: route.id, preview: true })}>
-                {T.preview}
+                <Icon name="play" />{T.preview}
             </button>
         </>
     );

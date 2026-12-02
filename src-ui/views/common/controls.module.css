@@ -18,6 +18,19 @@
     font-weight: 700;
 }
 
+.output_head {
+    composes: head;
+    flex-wrap: wrap;
+
+    & h2 {
+        overflow-wrap: anywhere;
+    }
+    & button {
+        flex: none;
+        margin-left: auto;
+    }
+}
+
 .actions {
     display: flex;
     align-items: center;
@@ -120,6 +133,22 @@
     &:hover {
         background: var(--primary_250_color);
     }
+}
+
+.icon {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    font: 1.6rem/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    text-align: center;
+    pointer-events: none;
+}
+
+.ghost, .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
 }
 
 .ghost {
