@@ -2,7 +2,7 @@
 
 VRChatで、**フレンドの言葉を日本語で聞く**、**自分の返事を好きな声で届ける**ためのWindowsアプリです。VRCTが音声認識と翻訳を行い、VRCT-TTSがその原文や訳文を読み上げます。
 
-**[Windows版をダウンロード（GitHub Releases）](https://github.com/misyaguziya/VRCT-TTS/releases/latest)** · [VRCT本体](https://github.com/misyaguziya/VRCT) · [旧版からの移行](docs/guide.md#旧版からの移行)
+**[Windows版をダウンロード（GitHub Releases）](https://github.com/misyaguziya/VRCT-TTS/releases/latest)** · [ユーザーガイド](https://misyaguziya.github.io/VRCT-TTS-Docs/) · [VRCT本体](https://github.com/misyaguziya/VRCT) · [旧版からの移行](docs/guide.md#旧版からの移行)
 
 <img src="docs/images/main-window.png" width="540" alt="メイン画面の設定例。ボイチェンは自分の発話をCABLE Inputへ、読み上げは相手の訳文をヘッドホンへ送る。下部には読み上げログと手入力欄がある。">
 
@@ -66,6 +66,7 @@ VOICEVOXの声を配信・動画などで使うときは、`VOICEVOX:ずんだ�
 
 ## 詳細とサポート
 
+- [ユーザーガイド（VRCT-TTS-Docs）](https://misyaguziya.github.io/VRCT-TTS-Docs/)
 - [ルート・読み方辞書・音声モデルの詳細ガイド](docs/guide.md)
 - [開発環境とビルド手順](docs/guide.md#開発) · [設計メモ](docs/REWRITE.md)
 - [不具合報告・要望（GitHub Issues）](https://github.com/misyaguziya/VRCT-TTS/issues)
