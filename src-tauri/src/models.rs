@@ -237,9 +237,7 @@ pub async fn download(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::R
     let client = client()?;
     let never = AtomicBool::new(false);
     std::fs::create_dir_all(vvm_dir(dir))?;
-    if !ort_dll(dir).is_file() {
-        fetch_archive(app, &client, &ORT, &dir.join("onnxruntime"), true, &never).await.context("onnxruntime")?;
-    }
+    ensure_ort(app, &client, dir, &never).await.context("onnxruntime")?;
     if !dict_dir(dir).is_dir() {
         fetch_archive(app, &client, &DICT, &dir.join("dict"), false, &never).await.context("open_jtalk dict")?;
     }
@@ -256,6 +254,14 @@ pub async fn download(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::R
             let asset = Asset { url: &url, size: *size, sha256 };
             fetch(app, &client, &asset, &dest, &never).await.with_context(|| name.to_string())?;
         }
+    }
+    Ok(())
+}
+
+/// onnxruntime が無ければ DL する (VOICEVOX と Supertonic 3 で共有)
+pub(crate) async fn ensure_ort(app: &AppHandle, client: &reqwest::Client, dir: &Path, cancel: &AtomicBool) -> anyhow::Result<()> {
+    if !ort_dll(dir).is_file() {
+        fetch_archive(app, client, &ORT, &dir.join("onnxruntime"), true, cancel).await?;
     }
     Ok(())
 }

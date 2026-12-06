@@ -2,6 +2,7 @@
 //! Qwen3-TTS 0.6B (10 言語・プリセット話者) と Irodori-TTS v4.1-Small-MF (日本語・声質の文章指定・参照声)。
 //! speech.dll は libloading で実行時に読む (#[link] だと speech.dll / vulkan-1.dll が無い PC でアプリが起動しない)。
 //! モデルごとに専用ワーカースレッド1本 (1モデルは同時に1リクエスト)。ロード・合成・解放はすべてワーカーで行う。
+//! Supertonic 3 (CPU・ONNX Runtime、supertonic.rs) も同じ仕組みに載せる (speech.dll / GPU は要らない)。
 
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -29,23 +30,36 @@ pub enum Model {
     Qwen,
     #[serde(rename = "irodori-mf")]
     Irodori,
+    #[serde(rename = "supertonic-3")]
+    Supertonic,
 }
 
 impl Model {
-    pub const ALL: [Model; 2] = [Model::Qwen, Model::Irodori];
+    pub const ALL: [Model; 3] = [Model::Qwen, Model::Irodori, Model::Supertonic];
 
     fn idx(self) -> usize {
         self as usize
     }
 
+    /// speech.dll (GPU) で動くか
+    fn gpu(self) -> bool {
+        self != Model::Supertonic
+    }
+
+    /// speech.dll のモデル (gguf 1ファイル)
     fn asset(self) -> &'static Asset<'static> {
         match self {
             Model::Qwen => &QWEN,
             Model::Irodori => &IRODORI,
+            Model::Supertonic => unreachable!("Supertonic 3 is a set of files (supertonic::FILES)"),
         }
     }
 
+    /// `models/` の下のファイル名 (Supertonic はディレクトリ名)
     fn file(self) -> &'static str {
+        if self == Model::Supertonic {
+            return "supertonic-3";
+        }
         let url = self.asset().url;
         url.rsplit('/').next().unwrap_or(url)
     }
@@ -89,7 +103,7 @@ pub struct License {
     file: Option<&'static str>,
 }
 
-pub const LICENSES: [License; 6] = [
+pub const LICENSES: [License; 7] = [
     License {
         name: "speech.cpp v0.11.3 (© 2026 Sakasegawa)",
         license: "MIT",
@@ -131,6 +145,14 @@ pub const LICENSES: [License; 6] = [
         name: "DACVAE (base of Semantic-DACVAE-Japanese)",
         license: "Apache-2.0",
         url: "https://github.com/facebookresearch/dacvae",
+        text: None,
+        file: None,
+    },
+    License {
+        // 本文 (用途制限 Attachment A を含む) はモデルと一緒に DL する (models/supertonic-3/LICENSE)
+        name: "Supertonic 3 (© Supertone Inc.)",
+        license: "BigScience OpenRAIL-M",
+        url: "https://huggingface.co/supertone-oss-archive/supertonic-3/blob/main/LICENSE",
         text: None,
         file: None,
     },
@@ -181,8 +203,9 @@ pub struct SpeechVoice {
 /// 声の決定。`lang` は VRCT の言語名 (空 = 日本語)。`usable(model)` はそのモデルで今読めるか (ready のときだけ true。
 /// ロード中は待たせない: 待つと tts スレッドごと止まる)。そのモデルを使いたいときだけ呼ぶ。None = 対応言語が無い。
 /// - 声が Google → 全言語 Google
-/// - 日本語 → ルートの声 (VOICEVOX / Irodori / Qwen)。speech のモデルが使えなければ Google
-/// - 日本語以外 → Qwen が使え、対応言語なら Qwen (話者はルートで指定したもの、無ければ言語の既定)、それ以外は Google
+/// - 日本語 → ルートの声 (VOICEVOX / Irodori / Qwen / Supertonic)。speech のモデルが使えなければ Google
+/// - 日本語以外 → Qwen (GPU・導入した人だけ) → Supertonic 3 (CPU・標準) → Google の順に、使えて対応している最初のもの。
+///   ルートの声が Supertonic なら Supertonic を先に。話者はルートで指定したもの、無ければ既定
 pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model) -> bool) -> Option<Speaker> {
     let lang = if lang.is_empty() { "Japanese" } else { lang };
     let google = || crate::google::lang_code(lang).map(Speaker::Google);
@@ -205,22 +228,30 @@ pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model) -> bool) -> Opti
             instructions: instructions.clone().unwrap_or_default(),
         }));
     }
-    let own_qwen = own.and_then(|(m, v, _)| (m == Model::Qwen).then_some(v));
-    match qwen_lang(lang) {
-        Some(code) if usable(Model::Qwen) => Some(Speaker::Speech(SpeechVoice {
-            model: Model::Qwen,
-            voice: own_qwen.cloned().unwrap_or_else(|| default_speaker(code).to_owned()),
-            lang: code,
-            instructions: String::new(),
-        })),
-        _ => google(),
-    }
+    let own_voice = |m: Model| own.and_then(|(om, v, _)| (om == m).then(|| v.clone()));
+    let voice = |model, lang, default: &str| SpeechVoice {
+        model,
+        voice: own_voice(model).unwrap_or_else(|| default.to_owned()),
+        lang,
+        instructions: String::new(),
+    };
+    let qwen = || qwen_lang(lang).filter(|_| usable(Model::Qwen)).map(|code| voice(Model::Qwen, code, default_speaker(code)));
+    let supertonic = || {
+        crate::supertonic::lang(lang)
+            .filter(|_| usable(Model::Supertonic))
+            .map(|code| voice(Model::Supertonic, code, crate::supertonic::DEFAULT_VOICE))
+    };
+    let picked = match own {
+        Some((Model::Supertonic, ..)) => supertonic().or_else(qwen),
+        _ => qwen().or_else(supertonic),
+    };
+    picked.map(Speaker::Speech).or_else(google)
 }
 
 /// 常に読み込んでおくモデル = 有効なルートが声として選んでいるもの。
 /// 日本語以外の自動切り替え (VOICEVOX / Irodori のルートの Qwen) は初めて使うときに読み込み (`Speech::usable`)、アイドルで解放する
-pub fn needed(routes: &[Route]) -> [bool; 2] {
-    let mut need = [false; 2];
+pub fn needed(routes: &[Route]) -> [bool; 3] {
+    let mut need = [false; 3];
     for r in routes.iter().filter(|r| r.enabled) {
         if let Voice::Speech { model, .. } = &r.voice {
             need[model.idx()] = true;
@@ -376,10 +407,12 @@ pub struct SpeechInfo {
     runtime_installed: bool,
     engines: Vec<SpeechEngine>,
     qwen_speakers: &'static [&'static str],
+    supertonic_voices: &'static [&'static str],
 }
 
 enum Cmd {
-    Load(Arc<Api>),
+    /// GPU のモデルは speech.dll が要る (Supertonic は None)
+    Load(Option<Arc<Api>>),
     /// 解放し終えたら ack (ファイルを消す前に待つ)
     Unload(Option<Sender<()>>),
     Synth(Job),
@@ -426,7 +459,7 @@ pub struct Speech {
     /// Err = 使えない理由 (未導入なら not_installed)
     lib: Mutex<Result<Arc<Api>, AppError>>,
     gpu: Mutex<Option<String>>,
-    slots: [Slot; 2],
+    slots: [Slot; 3],
     /// config の読み出しから Load/Unload の送信までを1つずつ (古いルートで後から上書きしない)
     sync_lock: Mutex<()>,
     pub downloading: AtomicBool,
@@ -492,7 +525,7 @@ impl Speech {
             (SpeechState::Downloading, None)
         } else if !s.installed.load(Ordering::SeqCst) {
             (SpeechState::NotInstalled, None)
-        } else if let Err(e) = &*lock(&self.lib) {
+        } else if let (true, Err(e)) = (m.gpu(), &*lock(&self.lib)) {
             (SpeechState::Unavailable, Some(e.clone()))
         } else {
             lock(&s.state).clone()
@@ -506,6 +539,7 @@ impl Speech {
             runtime_installed: self.dll().is_file(),
             engines: Model::ALL.map(|m| self.engine(m)).into(),
             qwen_speakers: &QWEN_SPEAKERS,
+            supertonic_voices: &crate::supertonic::VOICES,
         }
     }
 
@@ -533,7 +567,8 @@ impl Speech {
         let s = &self.slots[m.idx()];
         *lock(&s.last_used) = Instant::now();
         let api = lock(&self.lib).as_ref().ok().cloned();
-        if let Some(api) = api.filter(|_| s.installed.load(Ordering::SeqCst))
+        if s.installed.load(Ordering::SeqCst)
+            && (api.is_some() || !m.gpu())
             && !s.wanted.swap(true, Ordering::SeqCst)
         {
             self.set_state(m, SpeechState::Loading, None);
@@ -545,7 +580,8 @@ impl Speech {
     /// 起動時: 前回の中途ファイル (`.part`) を消してから `refresh`。
     /// ダウンロード中の `.part` を消さないよう、掃除は DL が始まりうる前の起動時だけ
     pub fn startup(&self) {
-        remove_parts(&[self.dir.clone(), self.dir.join("models")]);
+        let st = self.model_path(Model::Supertonic);
+        remove_parts(&[self.dir.clone(), self.dir.join("models"), st.clone(), st.join("onnx"), st.join("voice_styles")]);
         self.refresh();
     }
 
@@ -553,7 +589,10 @@ impl Speech {
     /// 初回は手で置いた gguf の SHA-256 を取るので数秒かかる (呼び出し側はバックグラウンドで)。
     pub fn refresh(&self) {
         for m in Model::ALL {
-            let ok = verified(&self.model_path(m), m.asset().size, m.asset().sha256);
+            let ok = match m {
+                Model::Supertonic => crate::supertonic::installed(&self.model_path(m)),
+                _ => verified(&self.model_path(m), m.asset().size, m.asset().sha256),
+            };
             self.slots[m.idx()].installed.store(ok, Ordering::SeqCst);
         }
         let need_lib = lock(&self.lib).is_err();
@@ -588,18 +627,17 @@ impl Speech {
             }
             let wanted = s.wanted.load(Ordering::SeqCst);
             let idle = lock(&s.last_used).elapsed() >= IDLE_UNLOAD;
-            let want = s.installed.load(Ordering::SeqCst) && api.is_some() && (pinned || (wanted && !idle));
+            let want = s.installed.load(Ordering::SeqCst) && (api.is_some() || !m.gpu()) && (pinned || (wanted && !idle));
             if want == wanted {
                 continue;
             }
             s.wanted.store(want, Ordering::SeqCst);
-            let cmd = match &api {
-                Some(api) if want => {
-                    // ワーカーが受け取る前の enqueue でも「ロード中」と分かるように先に出す
-                    self.set_state(m, SpeechState::Loading, None);
-                    Cmd::Load(api.clone())
-                }
-                _ => Cmd::Unload(None),
+            let cmd = if want {
+                // ワーカーが受け取る前の enqueue でも「ロード中」と分かるように先に出す
+                self.set_state(m, SpeechState::Loading, None);
+                Cmd::Load(api.clone())
+            } else {
+                Cmd::Unload(None)
             };
             let _ = s.tx.send(cmd);
         }
@@ -627,7 +665,9 @@ impl Speech {
         done.recv().map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
         let path = self.model_path(m);
         let _ = std::fs::remove_file(marker(&path));
-        if path.exists() {
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).with_context(|| format!("remove {}", path.display()))?;
+        } else if path.exists() {
             std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
         }
         s.installed.store(false, Ordering::SeqCst);
@@ -734,21 +774,41 @@ impl Drop for Request<'_> {
     }
 }
 
+/// ワーカーが持つ読み込み済みのモデル
+enum Backend {
+    Speech(Loaded),
+    Supertonic(Box<crate::supertonic::Tts>),
+}
+
+impl Backend {
+    fn warning(&self) -> Option<AppError> {
+        match self {
+            Backend::Speech(l) => l.warning.clone(),
+            Backend::Supertonic(_) => None,
+        }
+    }
+}
+
 fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
     let run = || {
-        let mut loaded: Option<Loaded> = None;
+        let mut loaded: Option<Backend> = None;
         for cmd in rx {
             let sp = &app.state::<AppState>().speech;
             match cmd {
                 Cmd::Load(api) => {
                     if let Some(l) = &loaded {
-                        sp.set_state(m, SpeechState::Ready, l.warning.clone());
+                        sp.set_state(m, SpeechState::Ready, l.warning());
                         continue;
                     }
                     sp.set_state(m, SpeechState::Loading, None);
-                    match load(&app, &api, m, &sp.model_path(m)) {
+                    let r = match (m, api) {
+                        (Model::Supertonic, _) => load_supertonic(&app, &sp.model_path(m)).map(|t| Backend::Supertonic(Box::new(t))),
+                        (_, Some(api)) => load(&app, &api, m, &sp.model_path(m)).map(Backend::Speech),
+                        (_, None) => Err((SpeechState::Unavailable, anyhow!("speech.dll is not loaded"))),
+                    };
+                    match r {
                         Ok(l) => {
-                            sp.set_state(m, SpeechState::Ready, l.warning.clone());
+                            sp.set_state(m, SpeechState::Ready, l.warning());
                             loaded = Some(l);
                         }
                         Err((state, e)) => sp.set_state(m, state, Some(e.into())),
@@ -762,16 +822,23 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
                     }
                 }
                 Cmd::Synth(job) => {
-                    let r = match &loaded {
+                    let r = match &mut loaded {
                         _ if job.cancel.load(Ordering::Relaxed) => Ok(None),
-                        Some(l) => synth(l, &job, &sp.slots[m.idx()].running).map(|o| o.map(|pcm| (l.rate, pcm))),
+                        Some(Backend::Speech(l)) => synth(l, &job, &sp.slots[m.idx()].running).map(|o| o.map(|pcm| (l.rate, pcm))),
+                        Some(Backend::Supertonic(t)) => {
+                            let rate = t.sample_rate();
+                            t.synth(&job.text, job.voice.lang, &job.voice.voice, job.speed, &job.cancel).map(|o| o.map(|pcm| (rate, pcm)))
+                        }
                         None => Err(coded(Code::SpeechNotLoaded, "local TTS model is not loaded").into()),
                     };
                     let _ = job.reply.send(r);
                 }
                 Cmd::AddVoice { id, path, reply } => {
                     // ロード時に voices/ から足し済みなら成功扱い (ロード中に登録したとき)
-                    let r = loaded.as_mut().map_or(Ok(()), |l| voice_add(l, &id, &path));
+                    let r = match &mut loaded {
+                        Some(Backend::Speech(l)) => voice_add(l, &id, &path),
+                        _ => Ok(()),
+                    };
                     let _ = reply.send(r);
                 }
             }
@@ -825,13 +892,23 @@ fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded
     st.speech.set_state(m, SpeechState::Warming, None);
     let (text, voice, lang) = match m {
         Model::Qwen => ("Hello.", "ryan", "en"),
-        Model::Irodori => ("こんにちは。", "none", ""),
+        Model::Irodori | Model::Supertonic => ("こんにちは。", "none", ""),
     };
     let (reply, _rx) = channel();
     let voice = SpeechVoice { model: m, voice: voice.into(), lang, instructions: String::new() };
     let job = Job { text: text.into(), voice, speed: 1.0, log_id: 0, cancel: Arc::default(), reply };
     synth(&l, &job, &Mutex::default()).map_err(err)?;
     Ok(l)
+}
+
+/// VOICEVOX の onnxruntime で読み、短文を1回合成して温める (初回の合成だけ遅い)
+fn load_supertonic(app: &AppHandle, dir: &Path) -> Result<crate::supertonic::Tts, (SpeechState, anyhow::Error)> {
+    let st = app.state::<AppState>();
+    let err = |e| (SpeechState::Error, e);
+    let mut t = crate::supertonic::Tts::load(dir, &models::ort_dll(&st.vv_dir)).map_err(err)?;
+    st.speech.set_state(Model::Supertonic, SpeechState::Warming, None);
+    t.synth("Hello.", "en", crate::supertonic::DEFAULT_VOICE, 1.0, &AtomicBool::new(false)).map_err(err)?;
+    Ok(t)
 }
 
 /// 足し済みの id は何もしない
@@ -872,6 +949,7 @@ fn synth(l: &Loaded, job: &Job, running: &Mutex<Option<Running>>) -> anyhow::Res
                     api.check((api.speech_request_set_float)(req.1, OPT_SPEED, job.speed.clamp(0.5, 2.0) as f64), "speed")?;
                 }
             }
+            Model::Supertonic => bail!("Supertonic 3 does not run on speech.dll"),
         }
     }
     *lock(running) = Some(Running { log_id: job.log_id, req: req.1 as usize, api: l.api.clone() });
@@ -912,7 +990,7 @@ pub fn postprocess(pcm: &mut Vec<f32>, rate: u32) {
 // ---- 導入確認・ダウンロード ----
 
 /// SHA-256 を確かめた印 (`<file>.sha256`)
-fn marker(path: &Path) -> PathBuf {
+pub(crate) fn marker(path: &Path) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(".sha256");
     PathBuf::from(s)
@@ -933,7 +1011,7 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 /// サイズが合い SHA-256 の印があれば導入済み。印が無ければ (手で置いたファイル) 一度だけ SHA-256 を取って印を書く
-fn verified(path: &Path, size: u64, sha256: &str) -> bool {
+pub(crate) fn verified(path: &Path, size: u64, sha256: &str) -> bool {
     if std::fs::metadata(path).map(|m| m.len()).ok() != Some(size) {
         return false;
     }
@@ -952,8 +1030,12 @@ fn verified(path: &Path, size: u64, sha256: &str) -> bool {
 
 /// 足りないもの (speech.dll・指定モデル) だけ DL し、LICENSE 本文 (アプリに内蔵) を書き出す。各ファイルは `.part` に書いて SHA-256 を確かめてから rename。
 pub async fn download(app: &AppHandle, m: Model) -> anyhow::Result<()> {
-    let sp = &app.state::<AppState>().speech;
+    let st = app.state::<AppState>();
+    let sp = &st.speech;
     let cancel = &sp.cancel_download;
+    if m == Model::Supertonic {
+        return crate::supertonic::download(app, &sp.model_path(m), &st.vv_dir, cancel).await;
+    }
     let client = models::client()?;
     std::fs::create_dir_all(sp.dir.join("models"))?;
     let dll = sp.dll();
@@ -1131,19 +1213,41 @@ mod tests {
         assert!(asked.borrow().is_empty());
         choose(&vv, "English", spy);
         choose(&iro, "Japanese", spy);
-        assert_eq!(*asked.borrow(), [Model::Qwen, Model::Irodori]);
+        assert_eq!(*asked.borrow(), [Model::Qwen, Model::Supertonic, Model::Irodori]);
+    }
+
+    #[test]
+    fn routing_supertonic() {
+        let all = |_: Model| true;
+        let only_st = |m: Model| m == Model::Supertonic;
+        let vv = Voice::Voicevox { style_id: 3 };
+        let st = |v: &str| Voice::Speech { model: Model::Supertonic, voice: v.into(), instructions: None };
+        // Qwen が使えなければ Supertonic (既定の声)、Qwen 非対応の言語も Supertonic
+        assert_eq!(choose(&vv, "English", only_st), sv(Model::Supertonic, "F1", "en"));
+        assert_eq!(choose(&vv, "Vietnamese", all), sv(Model::Supertonic, "F1", "vi"));
+        // Qwen が使えれば Qwen が先 (GPU を入れた人)。ルートの声が Supertonic なら Supertonic が先
+        assert_eq!(choose(&vv, "English", all), sv(Model::Qwen, "ryan", "en"));
+        assert_eq!(choose(&st("M2"), "English", all), sv(Model::Supertonic, "M2", "en"));
+        assert_eq!(choose(&st("M2"), "Japanese", all), sv(Model::Supertonic, "M2", "ja"));
+        // 中国語・タイ語は Supertonic に無い → Qwen か Google
+        assert_eq!(choose(&st("M2"), "Chinese Simplified", all), sv(Model::Qwen, "serena", "zh"));
+        assert_eq!(choose(&st("M2"), "Chinese Simplified", only_st), Some(Speaker::Google("zh-CN")));
+        assert_eq!(choose(&vv, "Thai", all), Some(Speaker::Google("th")));
+        let mut routes = crate::config::Config::default_with(None).routes;
+        routes[1].voice = st("F3");
+        assert_eq!(needed(&routes), [false, false, true]);
     }
 
     #[test]
     fn needed_models() {
         let mut routes = crate::config::Config::default_with(None).routes; // reader (有効, VOICEVOX)
-        assert_eq!(needed(&routes), [false, false], "VOICEVOX だけなら Qwen も常駐させない (日本語以外は使うときに読む)");
+        assert_eq!(needed(&routes), [false, false, false], "VOICEVOX だけなら Qwen も常駐させない (日本語以外は使うときに読む)");
         routes[0].voice = Voice::Speech { model: Model::Irodori, voice: "none".into(), instructions: None };
-        assert_eq!(needed(&routes), [false, false], "無効なルートは数えない");
+        assert_eq!(needed(&routes), [false, false, false], "無効なルートは数えない");
         routes[0].enabled = true;
-        assert_eq!(needed(&routes), [false, true], "Irodori を選んでも Qwen は常駐させない");
+        assert_eq!(needed(&routes), [false, true, false], "Irodori を選んでも Qwen は常駐させない");
         routes[1].voice = speech("ryan");
-        assert_eq!(needed(&routes), [true, true]);
+        assert_eq!(needed(&routes), [true, true, false]);
     }
 
     #[test]

@@ -214,3 +214,33 @@
         color: var(--dark_basic_text_color);
     }
 }
+
+.langs {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 1.2rem;
+    line-height: 1.6;
+
+    & th,
+    & td {
+        padding: 0.6rem 0.8rem 0.6rem 0;
+        border-top: 1px solid var(--dark_800_color);
+        text-align: left;
+        vertical-align: top;
+    }
+
+    /* 名前と状態は中身の幅、残りを言語に (開閉で列幅が動かないように) */
+    & th,
+    & td:last-child {
+        width: 1%;
+        white-space: nowrap;
+    }
+
+    & th {
+        font-weight: 600;
+    }
+
+    & td:first-of-type {
+        color: var(--dark_500_color);
+    }
+}

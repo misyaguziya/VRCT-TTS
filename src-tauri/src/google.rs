@@ -10,7 +10,7 @@ use symphonia::core::errors::Error as SymError;
 use crate::error::{Code, coded};
 
 /// VRCT の言語名 → Google の言語コード (旧 Python 版 vrct_languages.py と同じ表)
-const LANGS: &[(&str, &str)] = &[
+pub(crate) const LANGS: &[(&str, &str)] = &[
     ("Afrikaans", "af"),
     ("Albanian", "sq"),
     ("Amharic", "am"),

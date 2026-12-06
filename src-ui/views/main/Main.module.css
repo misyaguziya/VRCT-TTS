@@ -383,3 +383,10 @@
 .wrap {
     flex-wrap: wrap;
 }
+
+.update {
+    margin: 0 1.6rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}

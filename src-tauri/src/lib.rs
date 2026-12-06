@@ -6,7 +6,9 @@ mod google;
 mod models;
 mod router;
 mod speech;
+mod supertonic;
 mod tts;
+mod update;
 mod voices;
 mod ws;
 
@@ -409,6 +411,9 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), AppError> {
         if *model == speech::Model::Qwen && !speech::QWEN_SPEAKERS.contains(&voice.as_str()) {
             return Err(format!("unknown Qwen3-TTS speaker {voice}").into());
         }
+        if *model == speech::Model::Supertonic && !supertonic::VOICES.contains(&voice.as_str()) {
+            return Err(format!("unknown Supertonic 3 voice {voice}").into());
+        }
         // Irodori の instructions は 512 トークンまで
         if let Some(s) = instructions {
             *s = s.trim().chars().take(300).collect();
@@ -727,6 +732,8 @@ pub fn run() {
             list_reference_voices,
             add_reference_voice,
             delete_reference_voice,
+            update::check_update,
+            update::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,8 +1,9 @@
-// 設定「声とエンジン」: ローカル TTS (speech.cpp・GPU) のモデルの DL・削除・状態と、Irodori の参照声の登録・削除
+// 設定「声とエンジン」: 日本語以外の標準 (Supertonic 3・CPU) と、ローカル TTS (speech.cpp・GPU) のモデルの DL・削除・状態、
+// Irodori の参照声の登録・削除
 import { useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { appStateAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
+import { appStateAtom, langAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
 import { SpeechStateChip } from "../common/EngineChip.jsx";
 import { ErrorBox, Row, controls as c } from "../common/controls.jsx";
 import { errorText, localizeError } from "../../texts.js";
@@ -16,12 +17,60 @@ export const SPEECH_MODELS = [
     { id: "irodori-mf", name: "Irodori-TTS v4.1 Small MF", desc: "irodori_desc", bytes: 1_207_133_984, vram: "1.2〜1.5",
         license: "MIT", ethics: true, url: "https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-MF" },
 ];
+/** supertonic.rs の FILES の合計 (表示用) */
+export const SUPERTONIC = { id: "supertonic-3", name: "Supertonic 3", bytes: 401_291_751, license: "OpenRAIL-M", cpu: true,
+    terms: "st_terms", url: "https://huggingface.co/supertone-oss-archive/supertonic-3" };
 /** 参照声の WAV の上限 (voices.rs MAX_BYTES と同じ) */
 const MAX_WAV_BYTES = 50 * 1024 * 1024;
 
-export const LocalTts = () => {
+// 対応言語 (speech.rs の qwen_lang・supertonic.rs の LANGS と同じ。表示用)
+const QWEN_LANGS = ["ja", "en", "zh", "ko", "de", "fr", "es", "it", "pt", "ru"];
+const SUPERTONIC_LANGS = ["en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it", "lt", "lv",
+    "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi"];
+
+/** 各エンジンが読める言語の一覧。上から日本語以外を読むときの優先順 */
+export const TtsLanguages = () => {
     const T = useT();
+    const lang = useAtomValue(langAtom);
     const speech = useAtomValue(appStateAtom).speech;
+    const names = (codes) => {
+        const dn = new Intl.DisplayNames([lang], { type: "language" });
+        return new Intl.ListFormat(lang).format(codes.map((code) => dn.of(code)));
+    };
+    // 多言語の一覧は長いので畳む (件数だけ見せる)
+    const list = (codes) => (
+        <details>
+            <summary className={s.summary}>{T.langs_count(codes.length)}</summary>
+            {names(codes)}
+        </details>
+    );
+    const rows = [
+        ["VOICEVOX", names(["ja"])],
+        ["Irodori-TTS", names(["ja"]), "irodori-mf"],
+        ["Qwen3-TTS", list(QWEN_LANGS), "qwen3-0.6b"],
+        ["Supertonic 3", list(SUPERTONIC_LANGS), SUPERTONIC.id],
+        ["Google", T.langs_google],
+    ];
+    return (
+        <section className={c.box} aria-label={T.langs_title}>
+            <h2 className={c.box_title}>{T.langs_title}</h2>
+            <p className={c.muted}>{T.langs_desc}</p>
+            <table className={s.langs}>
+                <tbody>
+                    {rows.map(([name, langs, model]) => (
+                        <tr key={name}>
+                            <th scope="row">{name}</th>
+                            <td>{langs}</td>
+                            <td>{model && <SpeechStateChip engine={speechEngine({ speech }, model)} />}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </section>
+    );
+};
+
+const useRun = () => {
     const [error, setError] = useState("");
     const run = async (cmd, args) => {
         setError("");
@@ -31,6 +80,27 @@ export const LocalTts = () => {
             setError(e);
         }
     };
+    return [error, run];
+};
+
+/** 日本語以外の標準の読み上げ (Supertonic 3)。追加ダウンロード */
+export const MultilingualTts = () => {
+    const T = useT();
+    const speech = useAtomValue(appStateAtom).speech;
+    const [error, run] = useRun();
+    return (
+        <section className={c.box} aria-label={T.st_title}>
+            <h2 className={c.box_title}>{T.st_title}</h2>
+            <ErrorBox message={error} />
+            <SpeechModel model={SUPERTONIC} engine={speechEngine({ speech }, SUPERTONIC.id)} runtimeInstalled run={run} />
+        </section>
+    );
+};
+
+export const LocalTts = () => {
+    const T = useT();
+    const speech = useAtomValue(appStateAtom).speech;
+    const [error, run] = useRun();
     const unavailable = speech.engines.find((e) => e.state === "unavailable");
     return (
         <section className={c.box} aria-label={T.speech_title}>
@@ -63,15 +133,17 @@ const SpeechModel = ({ model, engine, runtimeInstalled, run }) => {
     // speech.dll だけが無い (消えた・壊れた) ときも DL で直せる (導入済みのモデルは DL しない)
     const canDownload = st === "notInstalled" || (st === "unavailable" && !runtimeInstalled);
     const gb = (model.bytes / 1e9).toFixed(1);
+    const size = model.cpu ? `${Math.round(model.bytes / 1e6)} MB` : `${gb} GB`;
     return (
         <div className={s.speech_model}>
             <div className={c.head}>
                 <span className={s.word_surface}>{model.name}</span>
                 <SpeechStateChip engine={engine} />
             </div>
-            <p className={c.muted}>{T[model.desc]}</p>
-            <p className={c.muted}>{T.model_meta(gb, model.vram, model.license)}</p>
+            <p className={c.muted}>{T[model.desc ?? "st_desc"]}</p>
+            <p className={c.muted}>{model.cpu ? T.model_meta_cpu(Math.round(model.bytes / 1e6), model.license) : T.model_meta(gb, model.vram, model.license)}</p>
             {model.ethics && <p className={c.warning}>{T.irodori_ethics}</p>}
+            {model.terms && <p className={c.warning}>{T[model.terms]}</p>}
             {(st === "loading" || st === "warming") && <p className={c.muted}>{T.speech_preparing}</p>}
             {st === "error" && <ErrorBox message={engine.message} alert={false} />}
             {/* 準備OK でも参照声の読み込み失敗などの警告が入ることがある */}
@@ -94,7 +166,7 @@ const SpeechModel = ({ model, engine, runtimeInstalled, run }) => {
                         </label>
                         <button type="button" className={c.primary} disabled={!agreed}
                             onClick={() => run("download_speech_model", { model: model.id })}>
-                            {T.download}{st === "notInstalled" && ` (${gb} GB)`}
+                            {T.download}{st === "notInstalled" && ` (${size})`}
                         </button>
                     </>
                 )}

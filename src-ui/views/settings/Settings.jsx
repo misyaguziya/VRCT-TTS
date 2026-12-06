@@ -13,7 +13,7 @@ import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
-import { LocalTts, RefVoices } from "./LocalTts.jsx";
+import { LocalTts, MultilingualTts, RefVoices, TtsLanguages } from "./LocalTts.jsx";
 import { DebouncedRange, ErrorBox, Row, VoiceHint, VoiceSelect, controls as c, hasLocalTts } from "../common/controls.jsx";
 import s from "./Settings.module.css";
 
@@ -106,6 +106,8 @@ const Voices = () => {
                 ))}
                 {!hasLocalTts(state) && <p className={c.muted}>{T.speech_not_installed_hint}</p>}
             </div>
+            <TtsLanguages />
+            <MultilingualTts />
             <LocalTts />
             {speechEngine(state, "irodori-mf").state !== "notInstalled" && <RefVoices />}
             <span className={c.box_title}>{T.installed} / {T.available}</span>

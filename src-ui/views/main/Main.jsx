@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { useAtomValue } from "jotai";
 import {
-    appStateAtom, errorAtom, routeName, useCall, useDeleteRoute, useDevices, useOpenSettings, useSaveRoute, useT, voiceModelsAtom,
+    appStateAtom, errorAtom, progressAtom, routeName, useCall, useDeleteRoute, useDevices, useOpenSettings, useSaveRoute, useT, voiceModelsAtom,
 } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
 import { Icon } from "../common/Icon.jsx";
@@ -37,6 +38,7 @@ export const Main = () => {
                     </button>
                 </div>
             </header>
+            <UpdateBanner />
             <div className={s.routes}>
                 {state.routes.length === 0 && <p className={s.empty}>{T.routes_empty}</p>}
                 {state.routes.map((r) => (
@@ -52,6 +54,55 @@ export const Main = () => {
                 <div className={s.credits}>{state.credits.join(" / ")}</div>
             </footer>
         </div>
+    );
+};
+
+// 更新の確認は起動中に1回だけ。「後で」も次の起動まで覚えておく (設定から戻るたびに Main が作り直されるため)
+let updateCheck;
+let updateDismissed = false;
+
+/** 新しい版があれば知らせ、押すとダウンロード → SHA-256 検証 → インストーラー起動 → 再起動 (update.rs) */
+const UpdateBanner = () => {
+    const T = useT();
+    const [info, setInfo] = useState(null);
+    const [hidden, setHidden] = useState(updateDismissed);
+    const [installing, setInstalling] = useState(false);
+    const progress = useAtomValue(progressAtom);
+    const [error, setError] = useState("");
+    useEffect(() => {
+        // 確認の失敗 (オフライン・開発版など) は知らせない
+        (updateCheck ??= invoke("check_update").catch((e) => (console.warn("update check:", e), null))).then(setInfo);
+    }, []);
+    if (!info || hidden) return null;
+    const install = async () => {
+        setError("");
+        setInstalling(true);
+        try {
+            await invoke("install_update");
+        } catch (e) {
+            setError(e);
+            setInstalling(false);
+        }
+    };
+    const mb = (n) => Math.round(n / 1e6);
+    return (
+        <section className={`${c.warning} ${s.update}`} aria-label={T.update_available(info.version)}>
+            <div className={c.head}>
+                <span>{installing ? T.update_installing : T.update_available(info.version)}</span>
+                {!installing && (
+                    <div className={c.actions}>
+                        <button type="button" className={c.link} onClick={() => invoke("open_url", { url: info.url })}>{T.update_notes}</button>
+                        <button type="button" className={c.ghost} onClick={() => { updateDismissed = true; setHidden(true); }}>{T.later}</button>
+                        <button type="button" className={c.primary} onClick={install}>{T.update_now}</button>
+                    </div>
+                )}
+            </div>
+            {installing && progress && (
+                <progress max={progress.total} value={progress.done} aria-label={T.update_installing} style={{ width: "100%" }} />
+            )}
+            {installing && progress && <span>{mb(progress.done)} / {mb(progress.total)} MB</span>}
+            <ErrorBox message={error} />
+        </section>
     );
 };
 

@@ -27,6 +27,10 @@ cpal = "=0.18.2"
 rubato = "=5.1.0"
 audioadapter-buffers = "=5.2.0"
 voicevox_core = { git = "https://github.com/VOICEVOX/voicevox_core", tag = "0.17.1", features = ["load-onnxruntime"] }
+# supertonic.rs: voicevox_core と同じ git の ort (同じ crate になり、VOICEVOX が読んだ onnxruntime を共有する)。版を上げるときは揃える
+ort = { git = "https://github.com/pykeio/ort.git", rev = "94417081c47f47f5a7d6a92ce94bb38fda10019f", default-features = false, features = ["std", "alternative-backend"] }
+# supertonic.rs: 公式の前処理と同じ NFKD
+unicode-normalization = "0.1"
 # voicevox_core の AudioQuery.speed_scale の型。voicevox_core と同じ版に揃える
 typed_floats = "=1.0.7"
 # models.rs: GitHub Releases からの DL (Windows は schannel)、tgz 展開、SHA-256 検証
