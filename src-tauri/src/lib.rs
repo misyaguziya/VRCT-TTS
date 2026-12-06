@@ -6,6 +6,7 @@ mod google;
 mod models;
 mod router;
 mod speech;
+mod supertonic;
 mod tts;
 mod voices;
 mod ws;
@@ -408,6 +409,9 @@ async fn save_route(app: AppHandle, route: Route) -> Result<(), AppError> {
     if let Voice::Speech { model, voice, instructions } = &mut route.voice {
         if *model == speech::Model::Qwen && !speech::QWEN_SPEAKERS.contains(&voice.as_str()) {
             return Err(format!("unknown Qwen3-TTS speaker {voice}").into());
+        }
+        if *model == speech::Model::Supertonic && !supertonic::VOICES.contains(&voice.as_str()) {
+            return Err(format!("unknown Supertonic 3 voice {voice}").into());
         }
         // Irodori の instructions は 512 トークンまで
         if let Some(s) = instructions {

@@ -132,7 +132,7 @@ export const useBackendSync = () => {
                 if (e.payload.state !== "downloading") refresh();
             }),
             listen("download_progress", (e) => setProgress(e.payload)),
-            // ローカル TTS (speech.cpp) の状態 `{ gpu, runtimeInstalled, engines: [{ model, state, message }], qwenSpeakers }`
+            // ローカル TTS (speech.cpp) の状態 `{ gpu, runtimeInstalled, engines: [{ model, state, message }], qwenSpeakers, supertonicVoices }`
             listen("speech", (e) => setState((s) => s && { ...s, speech: e.payload })),
             listen("log", (e) =>
                 setState((s) => {
@@ -149,7 +149,7 @@ export const useBackendSync = () => {
     }, [setState, setModels, setProgress, setRefVoices]);
 };
 
-/** ローカル TTS のモデルの状態 (`model` = "qwen3-0.6b" | "irodori-mf") */
+/** ローカル TTS のモデルの状態 (`model` = "qwen3-0.6b" | "irodori-mf" | "supertonic-3") */
 export const speechEngine = (state, model) => state?.speech?.engines.find((e) => e.model === model) ?? { model, state: "notInstalled" };
 
 /** 読み込み済みの声 (スタイル) を平らにした一覧 */

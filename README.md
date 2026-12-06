@@ -60,7 +60,7 @@ VRCT本体の音声認識には普段のマイクを選びます。VRCT-TTSの�
 
 ## 声の種類と利用条件
 
-日本語の標準音声には内蔵のVOICEVOXを使います。日本語以外の標準音声はGoogleのオンライン読み上げを使うため、読み上げ対象の文章をGoogleに送信します。Vulkan対応GPUがあれば、多言語用のQwen3-TTSや日本語用のIrodori-TTSを追加できます。[追加モデル・容量・対応言語](docs/guide.md#追加の音声モデル)
+日本語の標準音声には内蔵のVOICEVOXを使います。日本語以外の標準音声はSupertonic 3（31言語・CPUで動作）です。Supertonic 3を入れていないときや対応していない言語（中国語・タイ語など）はGoogleのオンライン読み上げを使うため、読み上げ対象の文章をGoogleに送信します。Vulkan対応GPUがあれば、多言語用のQwen3-TTSや日本語用のIrodori-TTSを追加できます。[追加モデル・容量・対応言語](docs/guide.md#追加の音声モデル)
 
 VOICEVOXの声を配信・動画などで使うときは、`VOICEVOX:ずんだもん` のように使ったキャラクター名を表記してください。「設定 → クレジット・規約」で使用中の声の表記を確認できます。[VOICEVOX利用規約](https://voicevox.hiroshiba.jp/term/) · [キャラクター別の規約（アプリが取得するモデルの版）](https://github.com/VOICEVOX/voicevox_vvm/releases/download/0.17.1/TERMS.txt)
 

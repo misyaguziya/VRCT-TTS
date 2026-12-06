@@ -49,7 +49,7 @@ const voiceValue = (v) => (v.engine === "google" ? "google" : v.engine === "spee
 
 /**
  * 選べる声: [value, 選択肢の表示名, グループ名, 短い名前 (ヒント・サマリ用)]。
- * グループは VOICEVOX (キャラごと) → ローカル TTS (Irodori・Qwen3、導入済みのモデルだけ) → Google の順。
+ * グループは VOICEVOX (キャラごと) → ローカル TTS (Irodori・Qwen3・Supertonic、導入済みのモデルだけ) → Google の順。
  */
 const voiceOptions = (models, state, refVoices, T) => [
     ...installedCharacters(models).flatMap((ch) =>
@@ -61,6 +61,10 @@ const voiceOptions = (models, state, refVoices, T) => [
     ...(installed(state, "qwen3-0.6b")
         ? (state.speech.qwenSpeakers ?? []).map((n) =>
             [`speech:qwen3-0.6b:${n}`, `${n} (${QWEN_LANG[n] ?? "?"})`, T.voice_group_qwen, `Qwen3 · ${n}`])
+        : []),
+    ...(installed(state, "supertonic-3")
+        ? (state.speech.supertonicVoices ?? []).map((n) =>
+            [`speech:supertonic-3:${n}`, `${n} (${n.startsWith("F") ? T.female : T.male})`, T.voice_group_supertonic, `Supertonic · ${n}`])
         : []),
     ["google", T.voice_google, T.voice_group_google, "Google"],
 ];
@@ -75,7 +79,7 @@ export const useVoiceLabel = (route, models) => {
 };
 
 /** ローカル TTS のモデルが1つでも導入済みか */
-export const hasLocalTts = (state) => installed(state, "irodori-mf") || installed(state, "qwen3-0.6b");
+export const hasLocalTts = (state) => ["irodori-mf", "qwen3-0.6b", "supertonic-3"].some((m) => installed(state, m));
 
 /** インストール済みの声をキャラ・モデルごとの optgroup で + Google (全言語)。右に試聴ボタン */
 export const VoiceSelect = ({ id, route, models, onSave }) => {
@@ -115,7 +119,7 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
     );
 };
 
-/** 「日本語: <声> / 他言語: Qwen3-TTS か Google」 */
+/** 「日本語: <声> / 他言語: Qwen3-TTS・Supertonic 3 か Google」 */
 export const VoiceHint = ({ route, models, wide }) => {
     const T = useT();
     const state = useAtomValue(appStateAtom);
@@ -123,8 +127,9 @@ export const VoiceHint = ({ route, models, wide }) => {
     const v = route.voice;
     const option = voiceOptions(models, state, refVoices, T).find(([value]) => value === voiceValue(v));
     const name = v.engine === "voicevox" ? voiceCharacter(route, models)?.name : option?.[3];
-    const qwenUsable = ["idle", "loading", "warming", "ready"].includes(speechEngine(state, "qwen3-0.6b").state);
-    const other = qwenUsable ? T.voice_hint_qwen : "Google";
+    const usable = (m) => ["idle", "loading", "warming", "ready"].includes(speechEngine(state, m).state);
+    const [qwen, st] = [usable("qwen3-0.6b"), usable("supertonic-3")];
+    const other = qwen && st ? T.voice_hint_both : qwen ? T.voice_hint_qwen : st ? T.voice_hint_supertonic : "Google";
     const text = v.engine === "google" ? T.voice_hint_google : name ? T.voice_hint(name, other) : "";
     return text && <p className={wide ? c.hint_wide : c.hint}>{text}</p>;
 };
