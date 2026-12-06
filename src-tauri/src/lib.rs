@@ -8,6 +8,7 @@ mod router;
 mod speech;
 mod supertonic;
 mod tts;
+mod update;
 mod voices;
 mod ws;
 
@@ -731,6 +732,8 @@ pub fn run() {
             list_reference_voices,
             add_reference_voice,
             delete_reference_voice,
+            update::check_update,
+            update::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

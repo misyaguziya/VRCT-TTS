@@ -14,6 +14,8 @@
 
 インストーラーはユーザー単位で動作し、標準のインストール先は `%LOCALAPPDATA%\VRCT-TTS` です。設定・辞書・音声モデルは `%APPDATA%\com.vrct.tts` に保存します。アンインストールは Windows の「インストールされているアプリ」から行えます。
 
+起動時に GitHub Releases の最新版を確認し、新しい版があればメイン画面に知らせます。「今すぐ更新」を押すとインストーラーをダウンロードし、GitHub が公開している SHA-256 と照合してから更新し、自動で再起動します。
+
 ## VRCT との接続
 
 VRCT の WebSocket サーバーで表示される `ws://` の接続 URL をコピーし、「設定 → 接続」で「保存して接続」を押します。既定値は `ws://127.0.0.1:2231` です。`?token=…` を含む URL も貼り付けられます。アプリは token を URL から分けて保存します。接続が切れると自動で再接続します。
@@ -106,7 +108,7 @@ cargo clippy --all-targets
 
 ### リリース
 
-`package.json`・`src-tauri/Cargo.toml`・`src-tauri/tauri.conf.json` の version を揃えてから `v<バージョン>` のタグを push すると、GitHub Actions がインストーラーをビルドして Release に添付します (タグと version が一致しないと失敗します)。
+`package.json`・`src-tauri/Cargo.toml`・`src-tauri/tauri.conf.json` の version を揃えてから `v<バージョン>` のタグを push すると、GitHub Actions がインストーラーをビルドして Release に添付します (タグと version が一致しないと失敗します)。 アプリの更新確認は、この Release の `*-setup.exe` を使います。
 
 ## ライセンス
 
