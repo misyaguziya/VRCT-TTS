@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { appStateAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
+import { appStateAtom, langAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
 import { SpeechStateChip } from "../common/EngineChip.jsx";
 import { ErrorBox, Row, controls as c } from "../common/controls.jsx";
 import { errorText, localizeError } from "../../texts.js";
@@ -22,6 +22,53 @@ export const SUPERTONIC = { id: "supertonic-3", name: "Supertonic 3", bytes: 401
     terms: "st_terms", url: "https://huggingface.co/supertone-oss-archive/supertonic-3" };
 /** 参照声の WAV の上限 (voices.rs MAX_BYTES と同じ) */
 const MAX_WAV_BYTES = 50 * 1024 * 1024;
+
+// 対応言語 (speech.rs の qwen_lang・supertonic.rs の LANGS と同じ。表示用)
+const QWEN_LANGS = ["ja", "en", "zh", "ko", "de", "fr", "es", "it", "pt", "ru"];
+const SUPERTONIC_LANGS = ["en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it", "lt", "lv",
+    "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi"];
+
+/** 各エンジンが読める言語の一覧。上から日本語以外を読むときの優先順 */
+export const TtsLanguages = () => {
+    const T = useT();
+    const lang = useAtomValue(langAtom);
+    const speech = useAtomValue(appStateAtom).speech;
+    const names = (codes) => {
+        const dn = new Intl.DisplayNames([lang], { type: "language" });
+        return new Intl.ListFormat(lang).format(codes.map((code) => dn.of(code)));
+    };
+    // 多言語の一覧は長いので畳む (件数だけ見せる)
+    const list = (codes) => (
+        <details>
+            <summary className={s.summary}>{T.langs_count(codes.length)}</summary>
+            {names(codes)}
+        </details>
+    );
+    const rows = [
+        ["VOICEVOX", names(["ja"])],
+        ["Irodori-TTS", names(["ja"]), "irodori-mf"],
+        ["Qwen3-TTS", list(QWEN_LANGS), "qwen3-0.6b"],
+        ["Supertonic 3", list(SUPERTONIC_LANGS), SUPERTONIC.id],
+        ["Google", T.langs_google],
+    ];
+    return (
+        <section className={c.box} aria-label={T.langs_title}>
+            <h2 className={c.box_title}>{T.langs_title}</h2>
+            <p className={c.muted}>{T.langs_desc}</p>
+            <table className={s.langs}>
+                <tbody>
+                    {rows.map(([name, langs, model]) => (
+                        <tr key={name}>
+                            <th scope="row">{name}</th>
+                            <td>{langs}</td>
+                            <td>{model && <SpeechStateChip engine={speechEngine({ speech }, model)} />}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </section>
+    );
+};
 
 const useRun = () => {
     const [error, setError] = useState("");
