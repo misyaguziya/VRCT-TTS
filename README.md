@@ -68,6 +68,6 @@ VOICEVOXの声を配信・動画などで使うときは、`VOICEVOX:ずんだ�
 
 - [ユーザーガイド（VRCT-TTS-Docs）](https://misyaguziya.github.io/VRCT-TTS-Docs/)
 - [ルート・読み方辞書・音声モデルの詳細ガイド](docs/guide.md)
-- [開発環境とビルド手順](docs/guide.md#開発) · [設計メモ](docs/REWRITE.md)
+- [開発環境とビルド手順](docs/guide.md#開発) · [設計メモ](docs/REWRITE.md) · [speech.cpp の更新手順](docs/speech-runtime.md)
 - [不具合報告・要望（GitHub Issues）](https://github.com/misyaguziya/VRCT-TTS/issues)
 - [本体のMITライセンス](LICENSE) · [音声エンジンとモデルのライセンス](docs/guide.md#ライセンス)

@@ -1,4 +1,4 @@
-//! speech.cpp (speech.dll v0.11.3, C API 4.x) によるローカル TTS (GPU / Vulkan):
+//! speech.cpp (speech.dll、C API 4.x。版は `speech_version!`) によるローカル TTS (GPU / Vulkan):
 //! Qwen3-TTS 0.6B (10 言語・プリセット話者) と Irodori-TTS v4.1-Small-MF (日本語・声質の文章指定・参照声)。
 //! speech.dll は libloading で実行時に読む (#[link] だと speech.dll / vulkan-1.dll が無い PC でアプリが起動しない)。
 //! モデルごとに専用ワーカースレッド1本 (1モデルは同時に1リクエスト)。ロード・合成・解放はすべてワーカーで行う。
@@ -67,14 +67,27 @@ impl Model {
 
 // ---- 配布物 (URL・サイズ・SHA-256 固定) ----
 
-/// speech.cpp v0.11.3 の Windows x64 Vulkan 版。中の speech.dll だけを取り出す (依存は vulkan-1.dll / KERNEL32 / ADVAPI32、CRT 静的)
+// speech.cpp の版・配布物はここ (speech_version! / ZIP / DLL_SIZE / DLL_SHA256) と licenses/ だけで決まる。
+// 上げる手順は docs/speech-runtime.md
+macro_rules! speech_version {
+    () => {
+        "0.15.0"
+    };
+}
+/// speech.cpp の Windows x64 Vulkan 版。中の speech.dll だけを取り出す (依存は vulkan-1.dll / KERNEL32 / ADVAPI32、CRT 静的)
 const ZIP: Asset<'static> = Asset {
-    url: "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip",
-    size: 29_738_369,
-    sha256: "a62eb1f137626fca98c50a9d44129363299149776732e65b2631c66814e1f865",
+    url: concat!(
+        "https://github.com/nyosegawa/speech.cpp/releases/download/v",
+        speech_version!(),
+        "/speech-",
+        speech_version!(),
+        "-windows-x64-vulkan.zip"
+    ),
+    size: 30_073_848,
+    sha256: "4322a98d96471169854b02666b4fe6443a7af09fca818fbb4a37425cd47947ed",
 };
-const DLL_SIZE: u64 = 45_548_032;
-const DLL_SHA256: &str = "d1be90b90047aab0d20d16917c823c2919b38e0f72e87397ac792f8710970225";
+const DLL_SIZE: u64 = 45_922_304;
+const DLL_SHA256: &str = "fd420931d72cb544750ddf3785c4ba2b2e8bdc523d7337d90313c723c29500b0";
 /// HF のファイルは repo のコミットに固定 (main が差し替わっても SHA-256 で落ちるだけにならないように)。Apache-2.0
 const QWEN: Asset<'static> = Asset {
     url: "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/fd9df9364613a92a86b4137074bc281204823033/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf",
@@ -105,14 +118,14 @@ pub struct License {
 
 pub const LICENSES: [License; 7] = [
     License {
-        name: "speech.cpp v0.11.3 (© 2026 Sakasegawa)",
+        name: concat!("speech.cpp v", speech_version!(), " (© 2026 Sakasegawa)"),
         license: "MIT",
-        url: "https://github.com/nyosegawa/speech.cpp/blob/v0.11.3/LICENSE",
+        url: concat!("https://github.com/nyosegawa/speech.cpp/blob/v", speech_version!(), "/LICENSE"),
         text: Some(include_str!("../licenses/LICENSE-speech.cpp.txt")),
         file: Some("LICENSE-speech.cpp.txt"),
     },
     License {
-        // speech.cpp v0.11.3 の submodule が指す fork のコミット
+        // speech.cpp の版のタグで submodule が指す fork のコミット (`git ls-tree v<版> ggml`。v0.11.3〜v0.15.0 で同じ)
         name: "ggml (© 2023-2026 The ggml authors; nyosegawa/ggml@2e03212)",
         license: "MIT",
         url: "https://github.com/nyosegawa/ggml/blob/2e0321200c448d94b3528ff69e432125967a8430/LICENSE",
@@ -356,7 +369,7 @@ unsafe extern "C" fn on_audio(p: *const f32, n: usize, user: *mut c_void) -> c_i
 
 /// speech.dll を読み、C API 4.x と GPU (Vulkan) があることを確かめる → (Api, GPU 名)
 fn open_lib(dll: &Path) -> Result<(Arc<Api>, String), AppError> {
-    // Safety: SHA-256 を確かめた speech.dll v0.11.3 (C API 4.3) で、関数の型は speech.h に合わせてある
+    // Safety: SHA-256 を確かめた speech.dll (C API 4.x) で、関数の型は speech.h に合わせてある
     let api = unsafe { Api::open(dll) }
         .map_err(|e| coded(Code::DllLoad, format!("speech.dll could not be loaded; the GPU driver (Vulkan runtime) may be missing: {e}")))?;
     let major = unsafe { (api.speech_api_version_major)() };
@@ -404,7 +417,10 @@ pub struct SpeechEngine {
 pub struct SpeechInfo {
     /// speech.dll が使える GPU の名前
     gpu: Option<String>,
+    /// この版の speech.dll が導入済み (旧版・欠損は false → DL で更新)
     runtime_installed: bool,
+    /// speech.dll の zip のサイズ (表示用)
+    runtime_bytes: u64,
     engines: Vec<SpeechEngine>,
     qwen_speakers: &'static [&'static str],
     supertonic_voices: &'static [&'static str],
@@ -536,7 +552,8 @@ impl Speech {
     pub fn info(&self) -> SpeechInfo {
         SpeechInfo {
             gpu: lock(&self.gpu).clone(),
-            runtime_installed: self.dll().is_file(),
+            runtime_installed: verified(&self.dll(), DLL_SIZE, DLL_SHA256),
+            runtime_bytes: ZIP.size,
             engines: Model::ALL.map(|m| self.engine(m)).into(),
             qwen_speakers: &QWEN_SPEAKERS,
             supertonic_voices: &crate::supertonic::VOICES,
@@ -600,7 +617,7 @@ impl Speech {
             let r = if verified(&self.dll(), DLL_SIZE, DLL_SHA256) {
                 open_lib(&self.dll())
             } else if self.dll().is_file() {
-                Err(coded(Code::DllDamaged, "speech.dll is damaged; press Download in the Local TTS settings to get it again").into())
+                Err(coded(Code::DllDamaged, "speech.dll is an older version or damaged; press Download in the Local TTS settings to update it").into())
             } else {
                 Err(coded(Code::DllMissing, "speech.dll is missing; press Download in the Local TTS settings to get it again").into())
             };
@@ -854,6 +871,28 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
 /// 参照声を足し、短文を1回合成して温める (初回はシェーダのコンパイルで Qwen ~67 秒 / Irodori ~28 秒)。
 /// 温めは自前の1回だけ (set_warmup は使わない): 実際と同じ経路 (Qwen は en・ryan) を通し、その間を warming として出せる
 fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded, (SpeechState, anyhow::Error)> {
+    let mut l = load_model(api, path)?;
+    let st = app.state::<AppState>();
+    if m == Model::Irodori {
+        let failed: Vec<(String, String)> = crate::voices::list(&st.voices_dir)
+            .into_iter()
+            .filter_map(|v| {
+                let e = voice_add(&mut l, &v.id, &crate::voices::wav_path(&st.voices_dir, &v.id)).err()?;
+                Some((v.name.clone(), format!("reference voice \"{}\" could not be loaded: {e:#}", v.name)))
+            })
+            .collect();
+        if !failed.is_empty() {
+            let (names, messages): (Vec<_>, Vec<_>) = failed.into_iter().unzip();
+            l.warning = Some(coded_arg(Code::RefLoadFailed, names.join("、"), messages.join("; ")).into());
+        }
+    }
+    st.speech.set_state(m, SpeechState::Warming, None);
+    warm_up(&l, m).map_err(|e| (SpeechState::Error, e))?;
+    Ok(l)
+}
+
+/// GPU に読み、サンプルレートを取る
+fn load_model(api: &Arc<Api>, path: &Path) -> Result<Loaded, (SpeechState, anyhow::Error)> {
     let err = |e| (SpeechState::Error, e);
     let path = c(path.to_str().ok_or_else(|| err(anyhow!("model path is not UTF-8")))?).map_err(err)?;
     let mut lp: P = std::ptr::null_mut();
@@ -875,21 +914,11 @@ fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded
         l.rate = (api.speech_model_info_sample_rate)(info).max(0) as u32;
         (api.speech_model_info_free)(info);
     }
-    let st = app.state::<AppState>();
-    if m == Model::Irodori {
-        let failed: Vec<(String, String)> = crate::voices::list(&st.voices_dir)
-            .into_iter()
-            .filter_map(|v| {
-                let e = voice_add(&mut l, &v.id, &crate::voices::wav_path(&st.voices_dir, &v.id)).err()?;
-                Some((v.name.clone(), format!("reference voice \"{}\" could not be loaded: {e:#}", v.name)))
-            })
-            .collect();
-        if !failed.is_empty() {
-            let (names, messages): (Vec<_>, Vec<_>) = failed.into_iter().unzip();
-            l.warning = Some(coded_arg(Code::RefLoadFailed, names.join("、"), messages.join("; ")).into());
-        }
-    }
-    st.speech.set_state(m, SpeechState::Warming, None);
+    Ok(l)
+}
+
+/// 実際と同じ経路で短文を1回合成する
+fn warm_up(l: &Loaded, m: Model) -> anyhow::Result<()> {
     let (text, voice, lang) = match m {
         Model::Qwen => ("Hello.", "ryan", "en"),
         Model::Irodori | Model::Supertonic => ("こんにちは。", "none", ""),
@@ -897,8 +926,8 @@ fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded
     let (reply, _rx) = channel();
     let voice = SpeechVoice { model: m, voice: voice.into(), lang, instructions: String::new() };
     let job = Job { text: text.into(), voice, speed: 1.0, log_id: 0, cancel: Arc::default(), reply };
-    synth(&l, &job, &Mutex::default()).map_err(err)?;
-    Ok(l)
+    synth(l, &job, &Mutex::default())?;
+    Ok(())
 }
 
 /// VOICEVOX の onnxruntime で読み、短文を1回合成して温める (初回の合成だけ遅い)
@@ -1106,6 +1135,9 @@ fn zip_entry<'a>(zip: &'a [u8], name: &str) -> anyhow::Result<Box<dyn std::io::R
     }
     bail!("{name} not found in zip")
 }
+
+#[cfg(test)]
+mod benchmark;
 
 #[cfg(test)]
 mod tests {

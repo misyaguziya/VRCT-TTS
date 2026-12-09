@@ -93,7 +93,7 @@ type VoiceModel = { vvm: string; installed: boolean; sizeBytes?: number;
 | `skip` / `stop_all` | → () |
 | `test_tone` | `{ deviceId }` → () |
 | `download_speech_model` | `{ model }` → () (speech.dll が無ければそれも。LICENSE 本文は内蔵のものを書き出す。進捗は download_progress。終わったら導入状態を調べ直してロード) |
-| `get_speech_licenses` | → `{ name, license, url, text? }[]` (speech.cpp・ggml (nyosegawa/ggml@2e03212)・Qwen3-TTS・Irodori・Semantic-DACVAE-Japanese-32dim・DACVAE。text = 内蔵の本文) |
+| `get_speech_licenses` | → `{ name, license, url, text? }[]` (speech.cpp・ggml・Qwen3-TTS・Irodori・Semantic-DACVAE-Japanese-32dim・DACVAE など。text = 内蔵の本文) |
 | `cancel_speech_download` | → () (DL 中のファイルを消して中断) |
 | `delete_speech_model` | `{ model }` → () (ワーカーで解放してから gguf を消す) |
 | `reload_speech` | → () (解放して読み直す。speech.dll の読み直しも) |
@@ -180,13 +180,9 @@ WebSocket は 1 MiB を超えるメッセージ/フレームを受けない。
     free は request → model の順。tts スレッドは `Speaker::Speech` の文ごとに `Speech::synth` でワーカーの結果を待つ (ストリーミング再生はしない)。
   - 配布物 (URL・サイズ・SHA-256 固定、`.part` → 検証 → rename、失敗・中断時は中途ファイルを消す。
     `*.part` の掃除は起動時だけ (DL 中の `.part` を消さないよう refresh ではしない)):
-    | 対象 | URL | bytes | SHA-256 |
-    |---|---|---|---|
-    | speech.cpp v0.11.3 | nyosegawa/speech.cpp `releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip` → `speech.dll` だけ取り出す | 29,738,369 (dll 45,548,032) | `a62eb1f1…f865` (dll `d1be90b9…0225`) |
-    | Qwen3-TTS 0.6B Q8_0 (Apache-2.0) | `huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/fd9df936…/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf` → `models/` | 1,213,534,464 | `f606ea39…8cc6` |
-    | Irodori v4.1-Small-MF Q8_0 (MIT + 倫理条件) | `huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1b…/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf` → `models/` | 1,207,133,984 | `2d161b0b…086a` |
-    HF は `resolve/main` ではなく repo のコミットに固定 (HF API の `sha`。X-Linked-ETag が上の SHA-256 と一致することを確認済み)。
-    ライセンス本文 (speech.cpp v0.11.3 と nyosegawa/ggml@2e03212 の LICENSE。配布 zip に無い) は `src-tauri/licenses/` に置いて `include_str!` し、
+    Windows x64 Vulkan 版の zip から `speech.dll` を取り出す。Qwen3-TTS 0.6B と Irodori v4.1-Small-MF の Q8_0 GGUF は Hugging Face のコミットに固定し、`models/` に保存する。
+    版・URL・サイズ・SHA-256 は [speech.rs](../src-tauri/src/speech.rs) の配布物定数を参照。更新時は [更新手順](speech-runtime.md) に従う。
+    ライセンス本文 (speech.cpp と、そのタグが指定する nyosegawa/ggml の LICENSE) は `src-tauri/licenses/` に置いて `include_str!` し、
     DL 時に `speech/LICENSE-*.txt` に書き出す (ネットからは取らない)。Irodori の gguf には音声コーデック Semantic-DACVAE-Japanese-32dim (MIT、
     facebookresearch/dacvae (Apache-2.0) 由来) も入っている。一覧は `speech::LICENSES` / `get_speech_licenses`。
     完全な値は `speech.rs` の定数。zip は中央ディレクトリを読む最小実装 (`zip_entry`、stored/deflate のみ。zip crate 2.4 は deflate の展開だけを選べず zopfli まで入るので見送り)。展開は `take(dll サイズ+1)` で打ち切る。

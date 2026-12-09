@@ -132,7 +132,7 @@ export const useBackendSync = () => {
                 if (e.payload.state !== "downloading") refresh();
             }),
             listen("download_progress", (e) => setProgress(e.payload)),
-            // ローカル TTS (speech.cpp) の状態 `{ gpu, runtimeInstalled, engines: [{ model, state, message }], qwenSpeakers, supertonicVoices }`
+            // ローカル TTS の状態・ダウンロードサイズ・話者一覧
             listen("speech", (e) => setState((s) => s && { ...s, speech: e.payload })),
             listen("log", (e) =>
                 setState((s) => {

@@ -9,8 +9,7 @@ import { ErrorBox, Row, controls as c } from "../common/controls.jsx";
 import { errorText, localizeError } from "../../texts.js";
 import s from "./Settings.module.css";
 
-// speech.rs の ZIP / QWEN / IRODORI と同じ値 (表示用)
-const RUNTIME_BYTES = 29_738_369;
+// モデルのサイズは speech.rs の QWEN / IRODORI と同じ値 (表示用)
 export const SPEECH_MODELS = [
     { id: "qwen3-0.6b", name: "Qwen3-TTS 0.6B", desc: "qwen_desc", bytes: 1_213_534_464, vram: "1.3〜1.5", license: "Apache-2.0",
         url: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice" },
@@ -118,19 +117,19 @@ export const LocalTts = () => {
             )}
             <ErrorBox message={error} />
             {SPEECH_MODELS.map((m) => (
-                <SpeechModel key={m.id} model={m} engine={speechEngine({ speech }, m.id)} runtimeInstalled={speech.runtimeInstalled} run={run} />
+                <SpeechModel key={m.id} model={m} engine={speechEngine({ speech }, m.id)} runtimeInstalled={speech.runtimeInstalled} runtimeBytes={speech.runtimeBytes} run={run} />
             ))}
         </section>
     );
 };
 
-const SpeechModel = ({ model, engine, runtimeInstalled, run }) => {
+const SpeechModel = ({ model, engine, runtimeInstalled, runtimeBytes, run }) => {
     const T = useT();
     const progress = useAtomValue(progressAtom);
     const [agreed, setAgreed] = useState(false);
     const st = engine.state;
     const downloading = st === "downloading";
-    // speech.dll だけが無い (消えた・壊れた) ときも DL で直せる (導入済みのモデルは DL しない)
+    // 旧版・欠損の speech.dll も DL で更新できる (導入済みのモデルは DL しない)
     const canDownload = st === "notInstalled" || (st === "unavailable" && !runtimeInstalled);
     const gb = (model.bytes / 1e9).toFixed(1);
     const size = model.cpu ? `${Math.round(model.bytes / 1e6)} MB` : `${gb} GB`;
@@ -175,7 +174,7 @@ const SpeechModel = ({ model, engine, runtimeInstalled, run }) => {
                     <button type="button" className={c.ghost} onClick={() => run("delete_speech_model", { model: model.id })}>{T.delete}</button>
                 )}
             </div>
-            {canDownload && !runtimeInstalled && <p className={c.muted}>{T.runtime_note(Math.round(RUNTIME_BYTES / 1e6))}</p>}
+            {canDownload && !runtimeInstalled && <p className={c.muted}>{T.runtime_note(Math.round(runtimeBytes / 1e6))}</p>}
         </div>
     );
 };
