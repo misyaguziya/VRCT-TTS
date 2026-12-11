@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, localizeError } from "../../texts.js";
 import {
     appStateAtom, errorAtom, langAtom, routeName, settingsPageAtom, speechEngine, useCall, useSaveRoute, useSetLanguage, useT, viewAtom,
-    voiceModelsAtom,
+    IRODORI_MODELS, voiceModelsAtom,
 } from "../../store.js";
 import { useNavigationMotion } from "../common/useNavigationMotion.js";
 import { Icon } from "../common/Icon.jsx";
@@ -90,10 +90,11 @@ const Voices = () => {
                     <div key={r.id} className={s.route_voice}>
                         <Row label={routeName(r, T)} wide>{(id) => <VoiceSelect id={id} route={r} models={models} onSave={save} />}</Row>
                         <VoiceHint route={r} models={models} wide />
-                        {r.voice.engine === "speech" && r.voice.model === "irodori-mf" && (
-                            <Row label={T.instructions} wide>{(id) => (
+                        {r.voice.engine === "speech" && IRODORI_MODELS[r.voice.model] && (
+                            <Row label={r.voice.model === "irodori-v5-mf" ? T.speaking_style : T.instructions} wide>{(id) => (
                                 <input id={id} className={c.input} defaultValue={r.voice.instructions ?? ""} maxLength={300}
-                                    key={`${r.id}${r.voice.voice}`} placeholder={T.instructions_placeholder}
+                                    key={`${r.id}:${r.voice.model}:${r.voice.voice}`}
+                                    placeholder={r.voice.model === "irodori-v5-mf" ? "明るく元気な話し方" : T.instructions_placeholder}
                                     onBlur={(e) => e.target.value.trim() !== (r.voice.instructions ?? "")
                                         && save({ ...r, voice: { ...r.voice, instructions: e.target.value.trim() || undefined } })} />
                             )}</Row>
@@ -109,7 +110,7 @@ const Voices = () => {
             <TtsLanguages />
             <MultilingualTts />
             <LocalTts />
-            {speechEngine(state, "irodori-mf").state !== "notInstalled" && <RefVoices />}
+            {Object.keys(IRODORI_MODELS).some((id) => speechEngine(state, id).state !== "notInstalled") && <RefVoices />}
             <span className={c.box_title}>{T.installed} / {T.available}</span>
             <VoiceModels />
         </>

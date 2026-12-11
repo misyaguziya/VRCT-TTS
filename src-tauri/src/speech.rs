@@ -1,5 +1,5 @@
 //! speech.cpp (speech.dll、C API 4.x。版は `speech_version!`) によるローカル TTS (GPU / Vulkan):
-//! Qwen3-TTS 0.6B (10 言語・プリセット話者) と Irodori-TTS v4.1-Small-MF (日本語・声質の文章指定・参照声)。
+//! Qwen3-TTS 0.6B (10 言語・プリセット話者) と Irodori-TTS v4.1 / v5 Small MF (日本語・参照声)。
 //! speech.dll は libloading で実行時に読む (#[link] だと speech.dll / vulkan-1.dll が無い PC でアプリが起動しない)。
 //! モデルごとに専用ワーカースレッド1本 (1モデルは同時に1リクエスト)。ロード・合成・解放はすべてワーカーで行う。
 //! Supertonic 3 (CPU・ONNX Runtime、supertonic.rs) も同じ仕組みに載せる (speech.dll / GPU は要らない)。
@@ -32,10 +32,16 @@ pub enum Model {
     Irodori,
     #[serde(rename = "supertonic-3")]
     Supertonic,
+    #[serde(rename = "irodori-v5-mf")]
+    IrodoriV5,
 }
 
 impl Model {
-    pub const ALL: [Model; 3] = [Model::Qwen, Model::Irodori, Model::Supertonic];
+    pub const ALL: [Model; 4] = [Model::Qwen, Model::Irodori, Model::Supertonic, Model::IrodoriV5];
+
+    pub fn is_irodori(self) -> bool {
+        matches!(self, Self::Irodori | Self::IrodoriV5)
+    }
 
     fn idx(self) -> usize {
         self as usize
@@ -51,6 +57,7 @@ impl Model {
         match self {
             Model::Qwen => &QWEN,
             Model::Irodori => &IRODORI,
+            Model::IrodoriV5 => &IRODORI_V5,
             Model::Supertonic => unreachable!("Supertonic 3 is a set of files (supertonic::FILES)"),
         }
     }
@@ -71,7 +78,7 @@ impl Model {
 // 上げる手順は docs/speech-runtime.md
 macro_rules! speech_version {
     () => {
-        "0.15.0"
+        "0.16.0"
     };
 }
 /// speech.cpp の Windows x64 Vulkan 版。中の speech.dll だけを取り出す (依存は vulkan-1.dll / KERNEL32 / ADVAPI32、CRT 静的)
@@ -83,11 +90,11 @@ const ZIP: Asset<'static> = Asset {
         speech_version!(),
         "-windows-x64-vulkan.zip"
     ),
-    size: 30_073_848,
-    sha256: "4322a98d96471169854b02666b4fe6443a7af09fca818fbb4a37425cd47947ed",
+    size: 30_074_837,
+    sha256: "b659f3cefd35909c14749cb8f7fff4c75550dd4bd510e0954d0b8393412e6e03",
 };
-const DLL_SIZE: u64 = 45_922_304;
-const DLL_SHA256: &str = "fd420931d72cb544750ddf3785c4ba2b2e8bdc523d7337d90313c723c29500b0";
+const DLL_SIZE: u64 = 45_921_792;
+const DLL_SHA256: &str = "ed6f66f4f3aae4000c6cca018b1144a4480372bc89b0f4d61941e9a207a02caf";
 /// HF のファイルは repo のコミットに固定 (main が差し替わっても SHA-256 で落ちるだけにならないように)。Apache-2.0
 const QWEN: Asset<'static> = Asset {
     url: "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/fd9df9364613a92a86b4137074bc281204823033/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf",
@@ -99,6 +106,12 @@ const IRODORI: Asset<'static> = Asset {
     url: "https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF/resolve/9db7da1bec3d1069ef8e29732e0497be60c7b047/Irodori-TTS-866M-MF-v4.1-Q8_0.gguf",
     size: 1_207_133_984,
     sha256: "2d161b0bbcd74f906f6b07e03d031075f8ae916db1b8bd4daf16cb37b451086a",
+};
+
+const IRODORI_V5: Asset<'static> = Asset {
+    url: "https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-MF-GGUF/resolve/6b7f6db8ff613a2c176af66abca74abef3164246/Irodori-TTS-1.3B-MF-v5-Q8_0.gguf",
+    size: 1_647_491_296,
+    sha256: "4f490910588f6ca63165a397c822f7435d438830bbcbb68b36682c96b163d507",
 };
 
 /// speech.dll に入っているもの (zip に LICENSE が無いのでリポジトリの licenses/ に置いた) とモデル。
@@ -116,7 +129,7 @@ pub struct License {
     file: Option<&'static str>,
 }
 
-pub const LICENSES: [License; 7] = [
+pub const LICENSES: [License; 8] = [
     License {
         name: concat!("speech.cpp v", speech_version!(), " (© 2026 Sakasegawa)"),
         license: "MIT",
@@ -125,7 +138,7 @@ pub const LICENSES: [License; 7] = [
         file: Some("LICENSE-speech.cpp.txt"),
     },
     License {
-        // speech.cpp の版のタグで submodule が指す fork のコミット (`git ls-tree v<版> ggml`。v0.11.3〜v0.15.0 で同じ)
+        // speech.cpp の版のタグで submodule が指す fork のコミット (`git ls-tree v<版> ggml`)
         name: "ggml (© 2023-2026 The ggml authors; nyosegawa/ggml@2e03212)",
         license: "MIT",
         url: "https://github.com/nyosegawa/ggml/blob/2e0321200c448d94b3528ff69e432125967a8430/LICENSE",
@@ -143,6 +156,13 @@ pub const LICENSES: [License; 7] = [
         name: "Irodori-TTS v4.1 Small MF",
         license: "MIT + ethical restrictions",
         url: "https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-MF",
+        text: None,
+        file: None,
+    },
+    License {
+        name: "Irodori-TTS v5 Small MF",
+        license: "MIT + ethical restrictions",
+        url: "https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF",
         text: None,
         file: None,
     },
@@ -263,8 +283,8 @@ pub fn choose(voice: &Voice, lang: &str, usable: impl Fn(Model) -> bool) -> Opti
 
 /// 常に読み込んでおくモデル = 有効なルートが声として選んでいるもの。
 /// 日本語以外の自動切り替え (VOICEVOX / Irodori のルートの Qwen) は初めて使うときに読み込み (`Speech::usable`)、アイドルで解放する
-pub fn needed(routes: &[Route]) -> [bool; 3] {
-    let mut need = [false; 3];
+pub fn needed(routes: &[Route]) -> [bool; Model::ALL.len()] {
+    let mut need = [false; Model::ALL.len()];
     for r in routes.iter().filter(|r| r.enabled) {
         if let Voice::Speech { model, .. } = &r.voice {
             need[model.idx()] = true;
@@ -475,7 +495,7 @@ pub struct Speech {
     /// Err = 使えない理由 (未導入なら not_installed)
     lib: Mutex<Result<Arc<Api>, AppError>>,
     gpu: Mutex<Option<String>>,
-    slots: [Slot; 3],
+    slots: [Slot; Model::ALL.len()],
     /// config の読み出しから Load/Unload の送信までを1つずつ (古いルートで後から上書きしない)
     sync_lock: Mutex<()>,
     pub downloading: AtomicBool,
@@ -740,10 +760,13 @@ impl Speech {
 
     /// 読み込み中の Irodori に参照声を足す (読み込んでいなければ次のロード時に voices/ から読む)
     pub fn add_voice(&self, id: &str, path: &Path) -> anyhow::Result<()> {
-        let (reply, rx) = channel();
-        let cmd = Cmd::AddVoice { id: id.to_owned(), path: path.to_owned(), reply };
-        self.slots[Model::Irodori.idx()].tx.send(cmd).map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
-        rx.recv().map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?
+        for model in Model::ALL.into_iter().filter(|m| m.is_irodori()) {
+            let (reply, rx) = channel();
+            let cmd = Cmd::AddVoice { id: id.to_owned(), path: path.to_owned(), reply };
+            self.slots[model.idx()].tx.send(cmd).map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))?;
+            rx.recv().map_err(|_| coded(Code::ThreadStopped, "speech thread stopped"))??;
+        }
+        Ok(())
     }
 }
 
@@ -873,7 +896,7 @@ fn worker(app: AppHandle, m: Model, rx: Receiver<Cmd>) {
 fn load(app: &AppHandle, api: &Arc<Api>, m: Model, path: &Path) -> Result<Loaded, (SpeechState, anyhow::Error)> {
     let mut l = load_model(api, path)?;
     let st = app.state::<AppState>();
-    if m == Model::Irodori {
+    if m.is_irodori() {
         let failed: Vec<(String, String)> = crate::voices::list(&st.voices_dir)
             .into_iter()
             .filter_map(|v| {
@@ -921,7 +944,7 @@ fn load_model(api: &Arc<Api>, path: &Path) -> Result<Loaded, (SpeechState, anyho
 fn warm_up(l: &Loaded, m: Model) -> anyhow::Result<()> {
     let (text, voice, lang) = match m {
         Model::Qwen => ("Hello.", "ryan", "en"),
-        Model::Irodori | Model::Supertonic => ("こんにちは。", "none", ""),
+        Model::Irodori | Model::IrodoriV5 | Model::Supertonic => ("こんにちは。", "none", ""),
     };
     let (reply, _rx) = channel();
     let voice = SpeechVoice { model: m, voice: voice.into(), lang, instructions: String::new() };
@@ -970,7 +993,7 @@ fn synth(l: &Loaded, job: &Job, running: &Mutex<Option<Running>>) -> anyhow::Res
                 // 1文の上限 (モデルの上限 655 秒まで喋り続けないように)
                 api.check((api.speech_request_set_float)(req.1, OPT_MAX_SECONDS, 30.0), "max_seconds")?;
             }
-            Model::Irodori => {
+            Model::Irodori | Model::IrodoriV5 => {
                 if !v.instructions.trim().is_empty() {
                     api.check((api.speech_request_set_string)(req.1, OPT_INSTRUCTIONS, c(v.instructions.trim())?.as_ptr()), "instructions")?;
                 }
@@ -1267,19 +1290,21 @@ mod tests {
         assert_eq!(choose(&vv, "Thai", all), Some(Speaker::Google("th")));
         let mut routes = crate::config::Config::default_with(None).routes;
         routes[1].voice = st("F3");
-        assert_eq!(needed(&routes), [false, false, true]);
+        assert_eq!(needed(&routes), [false, false, true, false]);
     }
 
     #[test]
     fn needed_models() {
         let mut routes = crate::config::Config::default_with(None).routes; // reader (有効, VOICEVOX)
-        assert_eq!(needed(&routes), [false, false, false], "VOICEVOX だけなら Qwen も常駐させない (日本語以外は使うときに読む)");
+        assert_eq!(needed(&routes), [false; 4], "VOICEVOX だけなら Qwen も常駐させない (日本語以外は使うときに読む)");
         routes[0].voice = Voice::Speech { model: Model::Irodori, voice: "none".into(), instructions: None };
-        assert_eq!(needed(&routes), [false, false, false], "無効なルートは数えない");
+        assert_eq!(needed(&routes), [false; 4], "無効なルートは数えない");
         routes[0].enabled = true;
-        assert_eq!(needed(&routes), [false, true, false], "Irodori を選んでも Qwen は常駐させない");
+        assert_eq!(needed(&routes), [false, true, false, false], "Irodori を選んでも Qwen は常駐させない");
         routes[1].voice = speech("ryan");
-        assert_eq!(needed(&routes), [true, true, false]);
+        assert_eq!(needed(&routes), [true, true, false, false]);
+        routes[1].voice = Voice::Speech { model: Model::IrodoriV5, voice: "none".into(), instructions: None };
+        assert_eq!(needed(&routes), [false, true, false, true]);
     }
 
     #[test]

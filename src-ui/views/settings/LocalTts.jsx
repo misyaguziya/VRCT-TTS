@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { appStateAtom, langAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
+import { IRODORI_MODELS, appStateAtom, langAtom, progressAtom, refVoicesAtom, speechEngine, useT } from "../../store.js";
 import { SpeechStateChip } from "../common/EngineChip.jsx";
 import { ErrorBox, Row, controls as c } from "../common/controls.jsx";
 import { errorText, localizeError } from "../../texts.js";
@@ -13,6 +13,8 @@ import s from "./Settings.module.css";
 export const SPEECH_MODELS = [
     { id: "qwen3-0.6b", name: "Qwen3-TTS 0.6B", desc: "qwen_desc", bytes: 1_213_534_464, vram: "1.3〜1.5", license: "Apache-2.0",
         url: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice" },
+    { id: "irodori-v5-mf", name: "Irodori-TTS v5 Small MF", desc: "irodori_v5_desc", bytes: 1_647_491_296, vram: "2.0",
+        license: "MIT", ethics: true, url: "https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF" },
     { id: "irodori-mf", name: "Irodori-TTS v4.1 Small MF", desc: "irodori_desc", bytes: 1_207_133_984, vram: "1.2〜1.5",
         license: "MIT", ethics: true, url: "https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-MF" },
 ];
@@ -45,7 +47,7 @@ export const TtsLanguages = () => {
     );
     const rows = [
         ["VOICEVOX", names(["ja"])],
-        ["Irodori-TTS", names(["ja"]), "irodori-mf"],
+        ...Object.entries(IRODORI_MODELS).map(([id, version]) => [`Irodori-TTS ${version}`, names(["ja"]), id]),
         ["Qwen3-TTS", list(QWEN_LANGS), "qwen3-0.6b"],
         ["Supertonic 3", list(SUPERTONIC_LANGS), SUPERTONIC.id],
         ["Google", T.langs_google],

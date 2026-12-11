@@ -1,7 +1,7 @@
 // 各画面で共通の入力部品 (ネイティブ要素 + VRCT 配色)
 import { useEffect, useId, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
-import { appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
+import { IRODORI_MODELS, appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
 import { Icon } from "./Icon.jsx";
 import c from "./controls.module.css";
@@ -54,10 +54,9 @@ const voiceValue = (v) => (v.engine === "google" ? "google" : v.engine === "spee
 const voiceOptions = (models, state, refVoices, T) => [
     ...installedCharacters(models).flatMap((ch) =>
         ch.styles.map((s) => [String(s.id), `${ch.name} · ${s.name}`, T.voice_group_voicevox(ch.name), `${ch.name} · ${s.name}`])),
-    ...(installed(state, "irodori-mf")
-        ? [["speech:irodori-mf:none", T.irodori_auto], ...refVoices.map((v) => [`speech:irodori-mf:${v.id}`, v.name])]
-            .map(([v, name]) => [v, name, T.voice_group_irodori, `Irodori · ${name}`])
-        : []),
+    ...Object.entries(IRODORI_MODELS).filter(([id]) => installed(state, id)).flatMap(([id, version]) =>
+        [["none", T.irodori_auto], ...refVoices.map((v) => [v.id, v.name])]
+            .map(([voice, name]) => [`speech:${id}:${voice}`, name, `${T.voice_group_irodori} · ${version}`, `Irodori ${version} · ${name}`])),
     ...(installed(state, "qwen3-0.6b")
         ? (state.speech.qwenSpeakers ?? []).map((n) =>
             [`speech:qwen3-0.6b:${n}`, `${n} (${QWEN_LANG[n] ?? "?"})`, T.voice_group_qwen, `Qwen3 · ${n}`])
@@ -79,7 +78,7 @@ export const useVoiceLabel = (route, models) => {
 };
 
 /** ローカル TTS のモデルが1つでも導入済みか */
-export const hasLocalTts = (state) => ["irodori-mf", "qwen3-0.6b", "supertonic-3"].some((m) => installed(state, m));
+export const hasLocalTts = (state) => [...Object.keys(IRODORI_MODELS), "qwen3-0.6b", "supertonic-3"].some((m) => installed(state, m));
 
 /** インストール済みの声をキャラ・モデルごとの optgroup で + Google (全言語)。右に試聴ボタン */
 export const VoiceSelect = ({ id, route, models, onSave }) => {

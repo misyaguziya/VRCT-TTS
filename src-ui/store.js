@@ -149,7 +149,10 @@ export const useBackendSync = () => {
     }, [setState, setModels, setProgress, setRefVoices]);
 };
 
-/** ローカル TTS のモデルの状態 (`model` = "qwen3-0.6b" | "irodori-mf" | "supertonic-3") */
+// 既存の v4.1 の設定・参照声を維持し、新規選択では v5 を先頭に出す。
+export const IRODORI_MODELS = { "irodori-v5-mf": "v5", "irodori-mf": "v4.1" };
+
+/** ローカル TTS のモデルの状態 */
 export const speechEngine = (state, model) => state?.speech?.engines.find((e) => e.model === model) ?? { model, state: "notInstalled" };
 
 /** 読み込み済みの声 (スタイル) を平らにした一覧 */

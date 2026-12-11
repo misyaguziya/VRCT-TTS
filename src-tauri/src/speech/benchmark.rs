@@ -1,5 +1,41 @@
 use super::*;
 
+/// HTTP の /v1/models は使わない。UI の保存用 ID を Model に復元し、アプリと同じ GGUF パスを
+/// speech_model_load に渡す。v0.16.0 の tools/server/server.cpp も /v1/models の id に
+/// speech_model_info_name を使う。
+/// 別の GGUF でもロード自体は成功するので、ロード後の C API で general.name (同じ ID)、
+/// general.architecture、レイアウトを照合する (include/speech.h)。
+#[test]
+#[ignore = "requires verified speech.dll, all three GGUF files and a Vulkan GPU"]
+fn model_ids_match_loaded_gguf() -> anyhow::Result<()> {
+    let dll = PathBuf::from(std::env::var("VRCT_TTS_BENCH_DLL")?);
+    let dir = PathBuf::from(std::env::var("VRCT_TTS_BENCH_DIR")?);
+    ensure!(sha256_file(&dll)? == DLL_SHA256, "DLL checksum mismatch");
+    let (api, _) = open_lib(&dll).map_err(|e| anyhow!(e.message))?;
+    type InfoString = unsafe extern "C" fn(P) -> *const c_char;
+    unsafe {
+        let name = api._lib.get::<InfoString>(b"speech_model_info_name\0")?;
+        let arch = api._lib.get::<InfoString>(b"speech_model_info_architecture\0")?;
+        let layout = api._lib.get::<unsafe extern "C" fn(P) -> u32>(b"speech_model_info_layout\0")?;
+        for (id, expected_name, expected_arch, expected_layout) in [
+            ("qwen3-0.6b", "Qwen3-TTS-12Hz-0.6B-CustomVoice", "qwen3-tts", 1),
+            ("irodori-mf", "Irodori-TTS-v4.1-Small-MF", "irodori-tts", 2),
+            ("irodori-v5-mf", "Irodori-TTS-v5-Small-MF", "irodori-tts", 5),
+        ] {
+            let model: Model = serde_json::from_value(serde_json::Value::String(id.to_owned()))?;
+            let path = dir.join(model.file());
+            ensure!(sha256_file(&path)? == model.asset().sha256, "{id}: GGUF checksum mismatch");
+            let loaded = load_model(&api, &path).map_err(|(_, e)| e)?;
+            let mut info = std::ptr::null_mut();
+            api.check((api.speech_model_get_info)(loaded.model, &mut info), "model_get_info")?;
+            let actual = (cstr(name(info)), cstr(arch(info)), layout(info));
+            (api.speech_model_info_free)(info);
+            assert_eq!((actual.0.as_str(), actual.1.as_str(), actual.2), (expected_name, expected_arch, expected_layout), "{id}");
+        }
+    }
+    Ok(())
+}
+
 const TEXTS: [&str; 6] = [
     "こんにちは。",
     "少し待ってください。",
@@ -18,7 +54,8 @@ fn benchmark_japanese_synthesis() -> anyhow::Result<()> {
     let model = match std::env::var("VRCT_TTS_BENCH_MODEL")?.as_str() {
         "qwen" => Model::Qwen,
         "irodori" => Model::Irodori,
-        _ => bail!("set VRCT_TTS_BENCH_MODEL to qwen or irodori"),
+        "irodori-v5" => Model::IrodoriV5,
+        _ => bail!("set VRCT_TTS_BENCH_MODEL to qwen, irodori or irodori-v5"),
     };
     // 比較元の DLL を指定するときも、その版の公開 zip から確認した SHA-256 が必要。
     let expected = std::env::var("VRCT_TTS_BENCH_SHA256").unwrap_or_else(|_| DLL_SHA256.to_owned());

@@ -38,6 +38,7 @@
         "windows": {
             "nsis": {
                 "installMode": "currentUser",
+                "installerHooks": "windows/installer.nsh",
                 "installerIcon": "icons/icon.ico",
                 "uninstallerIcon": "icons/icon.ico",
                 "languages": ["Japanese", "English"]

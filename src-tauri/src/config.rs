@@ -42,7 +42,7 @@ pub enum Voice {
 impl Voice {
     /// 日本語だけを読む声 (訳文が複数あれば日本語訳を選ぶ)
     pub fn japanese_only(&self) -> bool {
-        matches!(self, Voice::Voicevox { .. } | Voice::Speech { model: crate::speech::Model::Irodori, .. })
+        matches!(self, Voice::Voicevox { .. }) || matches!(self, Voice::Speech { model, .. } if model.is_irodori())
     }
 }
 

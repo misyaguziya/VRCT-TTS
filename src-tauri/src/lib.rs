@@ -219,7 +219,7 @@ impl AppState {
         };
         // 削除した参照声 (読み込み済みのモデルには残っているので、ここで止める)
         if let Speaker::Speech(v) = &speaker
-            && v.model == speech::Model::Irodori
+            && v.model.is_irodori()
             && v.voice != "none"
             && !voices::list(&self.voices_dir).iter().any(|r| r.id == v.voice)
         {
