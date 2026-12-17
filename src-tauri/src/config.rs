@@ -8,6 +8,7 @@ use serde_json::Value;
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:2231";
 /// 0.vvm のずんだもん ノーマル
 const DEFAULT_STYLE_ID: u32 = 3;
+const DEFAULT_STANDALONE_LANGUAGE: &str = "Japanese";
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "UPPERCASE")]
@@ -87,6 +88,8 @@ pub struct Config {
     pub routes: Vec<Route>,
     /// 表示言語 (ja / en / ko / zh-Hant / zh-Hans)。空なら UI が OS のロケールから決める
     pub language: String,
+    /// 手入力と試聴に使う VRCT の言語名。
+    pub standalone_language: String,
 }
 
 impl Default for Config {
@@ -111,6 +114,7 @@ impl Config {
             ws_url: DEFAULT_WS_URL.into(),
             ws_token: String::new(),
             language: String::new(),
+            standalone_language: DEFAULT_STANDALONE_LANGUAGE.into(),
             routes: vec![
                 // 仮想マイクへ出すので明示的に有効化されるまで off
                 route("voice_changer", "ボイチェン", false, MsgType::Sent, TextKind::Source, virtual_out.into_iter().collect()),
@@ -162,8 +166,12 @@ impl Config {
     /// 読めない・退避できないときは Err (呼び出し側は保存しないこと: 元ファイルを上書きしない)。
     pub fn load(path: &Path, legacy: Option<PathBuf>, virtual_out: Option<String>) -> anyhow::Result<Self> {
         match std::fs::read_to_string(path) {
-            Ok(s) => match serde_json::from_str(&s) {
-                Ok(c) => Ok(c),
+            Ok(s) => match serde_json::from_str::<Self>(&s) {
+                Ok(mut c) => {
+                    c.standalone_language = crate::google::language(&c.standalone_language)
+                        .map_or(DEFAULT_STANDALONE_LANGUAGE, |(name, _)| name).into();
+                    Ok(c)
+                }
                 Err(e) => {
                     back_up(path, &e)?;
                     Ok(Self::default_with(virtual_out))
@@ -276,6 +284,15 @@ mod tests {
         assert_eq!(c.ws_url, "ws://x:1");
         assert_eq!(c.routes[0].id, "r");
         assert_eq!(c.routes[0].volume, 0.8);
+        assert_eq!(c.standalone_language, "Japanese");
+        let mut changed = c.clone();
+        changed.standalone_language = "English".into();
+        changed.save(&path).unwrap();
+        assert_eq!(Config::load(&path, None, None).unwrap(), changed);
+
+        changed.standalone_language = "unknown".into();
+        changed.save(&path).unwrap();
+        assert_eq!(Config::load(&path, None, None).unwrap(), c);
 
         // 壊れたファイルは .bak に退避して既定値
         std::fs::write(&path, "{broken").unwrap();

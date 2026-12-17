@@ -74,14 +74,14 @@ impl Model {
 
 // ---- 配布物 (URL・サイズ・SHA-256 固定) ----
 
-// speech.cpp の版・配布物はここ (speech_version! / ZIP / DLL_SIZE / DLL_SHA256) と licenses/ だけで決まる。
+// speech.cpp の版・配布物はここ (speech_version! / ZIP / RUNTIME_DLLS) と licenses/ だけで決まる。
 // 上げる手順は docs/speech-runtime.md
 macro_rules! speech_version {
     () => {
-        "0.16.0"
+        "0.19.0"
     };
 }
-/// speech.cpp の Windows x64 Vulkan 版。中の speech.dll だけを取り出す (依存は vulkan-1.dll / KERNEL32 / ADVAPI32、CRT 静的)
+/// speech.cpp の Windows x64 Vulkan 版。speech.dll と同じディレクトリに ggml のバックエンドを展開する
 const ZIP: Asset<'static> = Asset {
     url: concat!(
         "https://github.com/nyosegawa/speech.cpp/releases/download/v",
@@ -90,11 +90,24 @@ const ZIP: Asset<'static> = Asset {
         speech_version!(),
         "-windows-x64-vulkan.zip"
     ),
-    size: 30_074_837,
-    sha256: "b659f3cefd35909c14749cb8f7fff4c75550dd4bd510e0954d0b8393412e6e03",
+    size: 21_048_629,
+    sha256: "b9f5b6f25525c8cf1573e786a306d90568cae4e5e4518726a5474e55705f358b",
 };
-const DLL_SIZE: u64 = 45_921_792;
-const DLL_SHA256: &str = "ed6f66f4f3aae4000c6cca018b1144a4480372bc89b0f4d61941e9a207a02caf";
+const RUNTIME_DLLS: &[(&str, u64, &str)] = &[
+    ("ggml-base.dll", 906_752, "9e8a04cf184567ec2eeba8742bbd4b908a00521e84e06d29bed5a3269cd4b371"),
+    ("ggml-cpu-alderlake.dll", 1_181_696, "d2770874cb4635cb42811d14609ac2815fa00771036bb7074dc8a796ca7ac888"),
+    ("ggml-cpu-cannonlake.dll", 1_225_216, "0795664960fbd2e71ffa648152c1271ef3474faf408c39c97abc0c9c9e942177"),
+    ("ggml-cpu-cascadelake.dll", 1_232_384, "9aec2716cc2d4b7972fbe82134f3ce51e35cc62334b304694de47dd23994ee7a"),
+    ("ggml-cpu-haswell.dll", 1_183_232, "2daeca18c8f8875f604e0f94dec9148cf88bff9082e8eafcf0b29799d894ad1c"),
+    ("ggml-cpu-icelake.dll", 1_232_384, "1575a6a175a44dfd14575ec7a641cdb455f9746e2b43fb46679a5d0fe74d46b6"),
+    ("ggml-cpu-sandybridge.dll", 1_224_192, "c7a94eca99fa42553d41ee45558c4e10672f5bbca8183dc73546e243008fbeff"),
+    ("ggml-cpu-skylakex.dll", 1_225_216, "aed935724909704ea206eeea2cd284b6b7b6a121104a5e927ec2f9b9a8ebda25"),
+    ("ggml-cpu-sse42.dll", 1_026_048, "db843d808ba7be9279be3259488cf41bb2fb512354aefdfe1c319dc458e62a73"),
+    ("ggml-cpu-x64.dll", 1_032_192, "ea5098ca3320cdb161ec38c0f6f76d105f156880b19300e5ed78a62bb0ad0fa9"),
+    ("ggml-vulkan.dll", 41_857_536, "34de8ca1e9e404db70648adbcc96bd8d6e2856b18a6869df3095ad876cd1436f"),
+    ("ggml.dll", 177_664, "640e978f21a6c2be58ab60137a936640d14a647135d36eb39a09bfefc959d28d"),
+    ("speech.dll", 3_011_072, "bcbccb609f85ef9c6215ba0d361da4f749b8299dc489ca8381e58ab472c9d535"),
+];
 /// HF のファイルは repo のコミットに固定 (main が差し替わっても SHA-256 で落ちるだけにならないように)。Apache-2.0
 const QWEN: Asset<'static> = Asset {
     url: "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/fd9df9364613a92a86b4137074bc281204823033/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf",
@@ -324,8 +337,16 @@ macro_rules! api {
         impl Api {
             /// # Safety
             /// speech.dll (C API 4.x) を読み、関数の型は speech.h に合わせてあること
-            unsafe fn open(path: &Path) -> Result<Self, libloading::Error> {
+            unsafe fn open(path: &Path) -> anyhow::Result<Self> {
                 unsafe {
+                    #[cfg(windows)]
+                    let lib: libloading::Library = {
+                        use libloading::os::windows::{Library, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR};
+                        // DLL_LOAD_DIR では Win32 形式の絶対パスが必要 (/ 区切りでは隣の DLL が見つからない)。
+                        let path = path.canonicalize().context("resolve speech.dll path")?;
+                        Library::load_with_flags(path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)?.into()
+                    };
+                    #[cfg(not(windows))]
                     let lib = libloading::Library::new(path)?;
                     Ok(Api {
                         $($name: *lib.get(concat!(stringify!($name), "\0").as_bytes())?,)*
@@ -391,7 +412,7 @@ unsafe extern "C" fn on_audio(p: *const f32, n: usize, user: *mut c_void) -> c_i
 fn open_lib(dll: &Path) -> Result<(Arc<Api>, String), AppError> {
     // Safety: SHA-256 を確かめた speech.dll (C API 4.x) で、関数の型は speech.h に合わせてある
     let api = unsafe { Api::open(dll) }
-        .map_err(|e| coded(Code::DllLoad, format!("speech.dll could not be loaded; the GPU driver (Vulkan runtime) may be missing: {e}")))?;
+        .map_err(|e| coded(Code::DllLoad, format!("speech.dll could not be loaded; the GPU driver (Vulkan runtime) may be missing: {e:#}")))?;
     let major = unsafe { (api.speech_api_version_major)() };
     if major != 4 {
         return Err(coded(Code::DllApi, format!("speech.dll C API {major}.x is not supported (expected 4.x)")).into());
@@ -437,7 +458,7 @@ pub struct SpeechEngine {
 pub struct SpeechInfo {
     /// speech.dll が使える GPU の名前
     gpu: Option<String>,
-    /// この版の speech.dll が導入済み (旧版・欠損は false → DL で更新)
+    /// この版の全ランタイム DLL が導入済み (旧版・欠損は false → DL で更新)
     runtime_installed: bool,
     /// speech.dll の zip のサイズ (表示用)
     runtime_bytes: u64,
@@ -498,6 +519,7 @@ pub struct Speech {
     slots: [Slot; Model::ALL.len()],
     /// config の読み出しから Load/Unload の送信までを1つずつ (古いルートで後から上書きしない)
     sync_lock: Mutex<()>,
+    runtime_installed: AtomicBool,
     pub downloading: AtomicBool,
     pub cancel_download: AtomicBool,
 }
@@ -542,13 +564,14 @@ impl Speech {
             gpu: Mutex::default(),
             slots,
             sync_lock: Mutex::default(),
+            runtime_installed: AtomicBool::new(false),
             downloading: AtomicBool::new(false),
             cancel_download: AtomicBool::new(false),
         }
     }
 
-    fn dll(&self) -> PathBuf {
-        self.dir.join("speech.dll")
+    fn runtime_dir(&self) -> PathBuf {
+        self.dir.join(concat!("runtime-", speech_version!()))
     }
 
     fn model_path(&self, m: Model) -> PathBuf {
@@ -572,7 +595,7 @@ impl Speech {
     pub fn info(&self) -> SpeechInfo {
         SpeechInfo {
             gpu: lock(&self.gpu).clone(),
-            runtime_installed: verified(&self.dll(), DLL_SIZE, DLL_SHA256),
+            runtime_installed: self.runtime_installed.load(Ordering::Acquire),
             runtime_bytes: ZIP.size,
             engines: Model::ALL.map(|m| self.engine(m)).into(),
             qwen_speakers: &QWEN_SPEAKERS,
@@ -618,7 +641,7 @@ impl Speech {
     /// ダウンロード中の `.part` を消さないよう、掃除は DL が始まりうる前の起動時だけ
     pub fn startup(&self) {
         let st = self.model_path(Model::Supertonic);
-        remove_parts(&[self.dir.clone(), self.dir.join("models"), st.clone(), st.join("onnx"), st.join("voice_styles")]);
+        remove_parts(&[self.dir.clone(), self.runtime_dir(), self.dir.join("models"), st.clone(), st.join("onnx"), st.join("voice_styles")]);
         self.refresh();
     }
 
@@ -632,19 +655,19 @@ impl Speech {
             };
             self.slots[m.idx()].installed.store(ok, Ordering::SeqCst);
         }
-        let need_lib = lock(&self.lib).is_err();
-        if need_lib {
-            let r = if verified(&self.dll(), DLL_SIZE, DLL_SHA256) {
-                open_lib(&self.dll())
-            } else if self.dll().is_file() {
-                Err(coded(Code::DllDamaged, "speech.dll is an older version or damaged; press Download in the Local TTS settings to update it").into())
+        let dir = self.runtime_dir();
+        let installed = runtime_verified(&dir, RUNTIME_DLLS);
+        self.runtime_installed.store(installed, Ordering::Release);
+        if !installed || lock(&self.lib).is_err() {
+            let r = if installed {
+                open_lib(&dir.join("speech.dll"))
+            } else if dir.exists() || self.dir.join("speech.dll").exists() {
+                Err(coded(Code::DllDamaged, "the speech.cpp runtime is outdated, incomplete or damaged; press Download in the Local TTS settings to update it").into())
             } else {
                 Err(coded(Code::DllMissing, "speech.dll is missing; press Download in the Local TTS settings to get it again").into())
             };
-            *lock(&self.lib) = r.map(|(api, gpu)| {
-                *lock(&self.gpu) = Some(gpu);
-                api
-            });
+            *lock(&self.gpu) = r.as_ref().ok().map(|(_, gpu)| gpu.clone());
+            *lock(&self.lib) = r.map(|(api, _)| api);
         }
         self.emit();
         self.sync();
@@ -686,11 +709,7 @@ impl Speech {
             s.wanted.store(false, Ordering::SeqCst);
             let _ = s.tx.send(Cmd::Unload(None));
         }
-        if lock(&self.lib).is_err() {
-            self.refresh();
-        } else {
-            self.sync();
-        }
+        self.refresh();
     }
 
     /// モデルを解放してからファイルを消す
@@ -1090,9 +1109,9 @@ pub async fn download(app: &AppHandle, m: Model) -> anyhow::Result<()> {
     }
     let client = models::client()?;
     std::fs::create_dir_all(sp.dir.join("models"))?;
-    let dll = sp.dll();
-    if !verified(&dll, DLL_SIZE, DLL_SHA256) {
-        fetch_dll(app, &client, &dll, cancel).await.context("speech.dll")?;
+    let runtime = sp.runtime_dir();
+    if !runtime_verified(&runtime, RUNTIME_DLLS) {
+        fetch_runtime(app, &client, &sp.dir, &runtime, cancel).await.context("speech.cpp runtime")?;
     }
     for l in &LICENSES {
         if let (Some(file), Some(text)) = (l.file, l.text) {
@@ -1108,28 +1127,51 @@ pub async fn download(app: &AppHandle, m: Model) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// zip を DL・検証して speech.dll だけを取り出し、SHA-256 を確かめてから rename
-async fn fetch_dll(app: &AppHandle, client: &reqwest::Client, dll: &Path, cancel: &AtomicBool) -> anyhow::Result<()> {
-    let zip = dll.with_extension("zip.part");
-    let part = dll.with_extension("dll.part");
+/// モデル用の .sha256 キャッシュは DLL には使わない。同じサイズの破損もロード前に検出する。
+fn runtime_verified(dir: &Path, dlls: &[(&str, u64, &str)]) -> bool {
+    dlls.iter().all(|&(name, size, sha)| dll_verified(&dir.join(name), size, sha))
+}
+
+fn dll_verified(path: &Path, size: u64, sha: &str) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() == size) && sha256_file(path).is_ok_and(|h| h == sha)
+}
+
+/// 版ごとのディレクトリに導入する。旧版の DLL・モデルは更新失敗や中断の影響を受けない。
+fn install_runtime(bytes: &[u8], dir: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for &(name, size, sha) in RUNTIME_DLLS {
+        let dest = dir.join(name);
+        if dll_verified(&dest, size, sha) {
+            continue;
+        }
+        let part = dest.with_extension("dll.part");
+        let result = (|| -> anyhow::Result<()> {
+            let entry = zip_entry(bytes, name)?;
+            let mut file = std::fs::File::create(&part)?;
+            let written = std::io::copy(&mut entry.take(size + 1), &mut file)?;
+            file.sync_all()?;
+            drop(file);
+            ensure!(written == size && sha256_file(&part)? == sha, "{name}: size/sha256 mismatch ({written} bytes)");
+            std::fs::rename(&part, &dest)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        result.with_context(|| name)?;
+    }
+    Ok(())
+}
+
+async fn fetch_runtime(app: &AppHandle, client: &reqwest::Client, speech_dir: &Path, runtime: &Path, cancel: &AtomicBool) -> anyhow::Result<()> {
+    let zip = speech_dir.join("speech.zip.part");
     let r = async {
         models::fetch_inner(app, client, &ZIP, &zip, cancel).await?;
-        let (zip, part, dll) = (zip.clone(), part.clone(), dll.to_owned());
-        tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
-            let bytes = std::fs::read(&zip)?;
-            let mut entry = zip_entry(&bytes, "speech.dll")?;
-            // 中身の大きさは zip の宣言を信じず、期待より大きければ途中で止める
-            let n = std::io::copy(&mut (&mut entry).take(DLL_SIZE + 1), &mut std::fs::File::create(&part)?)?;
-            ensure!(n == DLL_SIZE && sha256_file(&part)? == DLL_SHA256, "speech.dll: size/sha256 mismatch ({n} bytes)");
-            std::fs::rename(&part, &dll)?;
-            std::fs::write(marker(&dll), DLL_SHA256)?;
-            Ok(())
-        })
-        .await?
+        let (zip, runtime) = (zip.clone(), runtime.to_owned());
+        tauri::async_runtime::spawn_blocking(move || install_runtime(&std::fs::read(zip)?, &runtime)).await?
     }
     .await;
     let _ = std::fs::remove_file(&zip);
-    let _ = std::fs::remove_file(&part);
     r
 }
 
@@ -1320,17 +1362,40 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// 実物の配布 zip から speech.dll を取り出す (spike で DL した zip を `VRCT_TTS_SPEECH_ZIP` で渡す)
+    #[test]
+    fn incomplete_or_damaged_runtime_is_not_installed() {
+        let dir = std::env::temp_dir().join(format!("vrct-tts-runtime-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("speech.dll"), b"old").unwrap();
+        assert!(!runtime_verified(&dir, RUNTIME_DLLS));
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let dlls = [("speech.dll", 3, sha), ("ggml.dll", 3, sha)];
+        std::fs::write(dir.join("speech.dll"), b"abc").unwrap();
+        assert!(!runtime_verified(&dir, &dlls), "ggml.dll is missing");
+        let ggml = dir.join("ggml.dll");
+        std::fs::write(&ggml, b"abc").unwrap();
+        assert!(runtime_verified(&dir, &dlls));
+        std::fs::write(&ggml, b"bad").unwrap();
+        std::fs::write(marker(&ggml), sha).unwrap();
+        assert!(!runtime_verified(&dir, &dlls), "same-size corruption with a stale marker");
+        assert!(install_runtime(b"invalid ZIP", &dir).is_err());
+        assert_eq!(std::fs::read(dir.join("speech.dll")).unwrap(), b"abc");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 公開 ZIP をアプリと同じ経路で指定の検証用ディレクトリに導入する。
     #[test]
     #[ignore]
-    fn extracts_dll_from_release_zip() {
-        let zip = std::fs::read(std::env::var("VRCT_TTS_SPEECH_ZIP").expect("set VRCT_TTS_SPEECH_ZIP")).unwrap();
-        models::verify(&zip, ZIP.sha256).unwrap();
-        let mut dll = Vec::new();
-        zip_entry(&zip, "speech.dll").unwrap().take(DLL_SIZE + 1).read_to_end(&mut dll).unwrap();
-        assert_eq!(dll.len() as u64, DLL_SIZE);
-        let sha: String = Sha256::digest(&dll).iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(sha, DLL_SHA256);
+    fn extracts_dll_from_release_zip() -> anyhow::Result<()> {
+        let zip = std::fs::read(std::env::var("VRCT_TTS_SPEECH_ZIP")?)?;
+        ensure!(zip.len() as u64 == ZIP.size, "ZIP size mismatch");
+        models::verify(&zip, ZIP.sha256)?;
+        let dir = PathBuf::from(std::env::var("VRCT_TTS_TEST_RUNTIME_DIR")?);
+        println!("Runtime verified before installation: {}", runtime_verified(&dir, RUNTIME_DLLS));
+        install_runtime(&zip, &dir)?;
+        assert!(runtime_verified(&dir, RUNTIME_DLLS));
+        println!("Verified {} runtime DLLs", RUNTIME_DLLS.len());
+        Ok(())
     }
 
     #[test]

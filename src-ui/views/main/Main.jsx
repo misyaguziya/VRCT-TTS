@@ -10,7 +10,7 @@ import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
 import { hasMonitor } from "../common/OutputsForm.jsx";
 import {
-    DeviceSelect, ErrorBox, Row, Segmented, Switch, VoiceHint, VoiceSelect, controls as c, setOutput, useVoiceLabel,
+    DeviceSelect, ErrorBox, Row, Segmented, StandaloneLanguageSelect, Switch, VoiceHint, VoiceSelect, controls as c, setOutput, useVoiceLabel,
 } from "../common/controls.jsx";
 import s from "./Main.module.css";
 
@@ -50,7 +50,8 @@ export const Main = () => {
             <LogList log={state.log} routes={state.routes} />
             <footer className={s.footer}>
                 <ErrorBox message={error} />
-                <SpeakBar routes={state.routes} />
+                <StandaloneLanguageSelect />
+                <SpeakBar routes={state.routes} language={state.standaloneLanguage} />
                 <div className={s.credits}>{state.credits.join(" / ")}</div>
             </footer>
         </div>
@@ -270,7 +271,7 @@ const LogList = ({ log, routes }) => {
 };
 
 /** 手入力はボイチェン (無ければ最初のルート) の声と出力先で読む */
-const SpeakBar = ({ routes }) => {
+const SpeakBar = ({ routes, language }) => {
     const T = useT();
     const call = useCall();
     const [text, setText] = useState("");
@@ -278,7 +279,7 @@ const SpeakBar = ({ routes }) => {
     const submit = async (e) => {
         e.preventDefault();
         if (!route || !text.trim()) return;
-        await call("speak", { text, routeId: route.id });
+        await call("speak", { text, routeId: route.id, language });
         setText("");
     };
     return (

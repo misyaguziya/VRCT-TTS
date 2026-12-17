@@ -10,7 +10,7 @@ use super::*;
 fn model_ids_match_loaded_gguf() -> anyhow::Result<()> {
     let dll = PathBuf::from(std::env::var("VRCT_TTS_BENCH_DLL")?);
     let dir = PathBuf::from(std::env::var("VRCT_TTS_BENCH_DIR")?);
-    ensure!(sha256_file(&dll)? == DLL_SHA256, "DLL checksum mismatch");
+    ensure!(runtime_verified(dll.parent().context("missing DLL directory")?, RUNTIME_DLLS), "runtime checksum mismatch");
     let (api, _) = open_lib(&dll).map_err(|e| anyhow!(e.message))?;
     type InfoString = unsafe extern "C" fn(P) -> *const c_char;
     unsafe {
@@ -58,8 +58,11 @@ fn benchmark_japanese_synthesis() -> anyhow::Result<()> {
         _ => bail!("set VRCT_TTS_BENCH_MODEL to qwen, irodori or irodori-v5"),
     };
     // 比較元の DLL を指定するときも、その版の公開 zip から確認した SHA-256 が必要。
-    let expected = std::env::var("VRCT_TTS_BENCH_SHA256").unwrap_or_else(|_| DLL_SHA256.to_owned());
-    ensure!(sha256_file(&dll)?.eq_ignore_ascii_case(&expected), "DLL checksum mismatch");
+    if let Ok(expected) = std::env::var("VRCT_TTS_BENCH_SHA256") {
+        ensure!(sha256_file(&dll)?.eq_ignore_ascii_case(&expected), "DLL checksum mismatch");
+    } else {
+        ensure!(runtime_verified(dll.parent().context("missing DLL directory")?, RUNTIME_DLLS), "runtime checksum mismatch");
+    }
     let output = std::env::var_os("VRCT_TTS_BENCH_OUTPUT").map(PathBuf::from);
     if let Some(path) = &output {
         std::fs::create_dir_all(path)?;

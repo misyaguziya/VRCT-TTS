@@ -114,6 +114,7 @@ struct AppSnapshot {
     has_token: bool,
     credits: Vec<String>,
     language: String,
+    standalone_language: String,
     speech: speech::SpeechInfo,
 }
 
@@ -186,7 +187,7 @@ impl AppState {
         }
     }
 
-    /// `lang` は VRCT の言語名。空 (手入力など) は日本語扱い。`msg_type` は手入力・試聴なら None
+    /// `lang` は VRCT の言語名。空 (受信メッセージで指定なし) は日本語扱い。`msg_type` は手入力・試聴なら None
     fn enqueue(&self, route: &Route, text: String, lang: &str, msg_type: Option<MsgType>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let item = LogItem { id, route_id: route.id.clone(), msg_type, text: text.clone(), status: Status::Queued, error: None };
@@ -299,6 +300,7 @@ fn get_state(st: State<'_, AppState>) -> AppSnapshot {
         routes: c.routes,
         credits: st.credits(),
         language: c.language,
+        standalone_language: c.standalone_language,
         speech: st.speech.info(),
     }
 }
@@ -530,15 +532,18 @@ async fn delete_reference_voice(app: AppHandle, id: String) -> Result<Vec<RefVoi
 
 /// `preview` = 試聴: ルートの声で既定デバイスへ出す (ボイチェンの仮想マイクへは流さない)
 #[tauri::command]
-fn speak(st: State<'_, AppState>, text: String, route_id: String, preview: Option<bool>) -> Result<(), AppError> {
-    let route = lock(&st.config).routes.iter().find(|r| r.id == route_id).cloned();
+fn speak(st: State<'_, AppState>, text: String, route_id: String, preview: Option<bool>, language: Option<String>) -> Result<(), AppError> {
+    let config = lock(&st.config);
+    let language = language.unwrap_or_else(|| config.standalone_language.clone());
+    let route = config.routes.iter().find(|r| r.id == route_id).cloned();
+    drop(config);
     let mut route = route.ok_or_else(|| format!("unknown route {route_id}"))?;
     if preview == Some(true) {
         route.outputs.clear();
     }
     let text = text.trim().to_owned();
     if !text.is_empty() {
-        st.enqueue(&route, text, "", None);
+        st.enqueue(&route, text, &language, None);
     }
     Ok(())
 }
@@ -563,6 +568,13 @@ fn stop_all(st: State<'_, AppState>) {
 #[tauri::command]
 async fn test_tone(app: AppHandle, device_id: String) -> Result<(), AppError> {
     blocking(app, move |st| st.players.play(&device_id, audio::tone()).map_err(AppError::from)).await
+}
+
+#[tauri::command]
+async fn set_standalone_language(app: AppHandle, language: String) -> Result<(), AppError> {
+    let (name, _) = google::language(&language)
+        .ok_or_else(|| coded_arg(Code::UnsupportedLanguage, &language, format!("unsupported language: {language}")))?;
+    blocking(app, move |st| st.save_config(|c| c.standalone_language = name.into())).await
 }
 
 #[tauri::command]
@@ -721,6 +733,7 @@ pub fn run() {
             stop_all,
             test_tone,
             set_language,
+            set_standalone_language,
             get_dict,
             save_dict_word,
             delete_dict_word,

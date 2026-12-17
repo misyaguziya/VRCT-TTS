@@ -14,7 +14,7 @@ import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
 import { LocalTts, MultilingualTts, RefVoices, TtsLanguages } from "./LocalTts.jsx";
-import { DebouncedRange, ErrorBox, Row, VoiceHint, VoiceSelect, controls as c, hasLocalTts } from "../common/controls.jsx";
+import { DebouncedRange, ErrorBox, Row, StandaloneLanguageSelect, VoiceHint, VoiceSelect, controls as c, hasLocalTts } from "../common/controls.jsx";
 import s from "./Settings.module.css";
 
 const SECTIONS = {
@@ -86,6 +86,7 @@ const Voices = () => {
             </div>
             <div className={c.box}>
                 <span className={c.box_title}>{T.route_voices}</span>
+                <StandaloneLanguageSelect />
                 {routes.map((r) => (
                     <div key={r.id} className={s.route_voice}>
                         <Row label={routeName(r, T)} wide>{(id) => <VoiceSelect id={id} route={r} models={models} onSave={save} />}</Row>
