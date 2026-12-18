@@ -25,7 +25,7 @@ pub(crate) const LANGS: &[(&str, &str)] = &[
     ("Catalan", "ca"),
     ("Chinese Simplified", "zh-CN"),
     ("Chinese Traditional", "zh-TW"),
-    ("Cantonese", "yue"),
+    ("Yue Chinese", "yue"),
     ("Croatian", "hr"),
     ("Czech", "cs"),
     ("Danish", "da"),
@@ -83,8 +83,14 @@ pub(crate) const LANGS: &[(&str, &str)] = &[
     ("Vietnamese", "vi"),
 ];
 
+pub fn language(vrct_name: &str) -> Option<(&'static str, &'static str)> {
+    // 旧 VRCT の受信メッセージで使われる表記も受け付ける。
+    let vrct_name = if vrct_name == "Cantonese" { "Yue Chinese" } else { vrct_name };
+    LANGS.iter().copied().find(|(name, _)| *name == vrct_name)
+}
+
 pub fn lang_code(vrct_name: &str) -> Option<&'static str> {
-    LANGS.iter().find(|(n, _)| *n == vrct_name).map(|(_, c)| *c)
+    language(vrct_name).map(|(_, code)| code)
 }
 
 /// 1リクエストで送る最大文字数 (gTTS の GOOGLE_TTS_MAX_CHARS と同じ)
@@ -191,6 +197,8 @@ mod tests {
         assert_eq!(lang_code("English"), Some("en"));
         assert_eq!(lang_code("Chinese Simplified"), Some("zh-CN"));
         assert_eq!(lang_code("Chinese Traditional"), Some("zh-TW"));
+        assert_eq!(lang_code("Cantonese"), lang_code("Yue Chinese"));
+        assert_eq!(lang_code("Yue Chinese"), Some("yue"));
         assert_eq!(lang_code("Klingon"), None);
         assert_eq!(lang_code(""), None);
     }

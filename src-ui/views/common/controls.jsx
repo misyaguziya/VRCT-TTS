@@ -1,8 +1,8 @@
 // 各画面で共通の入力部品 (ネイティブ要素 + VRCT 配色)
 import { useEffect, useId, useRef, useState } from "react";
-import { useAtomValue } from "jotai";
-import { IRODORI_MODELS, appStateAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
-import { errorText, localizeError } from "../../texts.js";
+import { useAtom, useAtomValue } from "jotai";
+import { IRODORI_MODELS, appStateAtom, langAtom, refVoicesAtom, speechEngine, useCall, useT } from "../../store.js";
+import { SPEECH_LANGUAGES, errorText, localizeError } from "../../texts.js";
 import { Icon } from "./Icon.jsx";
 import c from "./controls.module.css";
 
@@ -33,8 +33,33 @@ export const Switch = ({ checked, onChange, label }) => (
         onChange={(e) => onChange(e.target.checked)} />
 );
 
-/** 試聴の定型文 (VOICEVOX / Irodori は日本語だけを読むので表示言語によらず日本語) */
-const PREVIEW_TEXT = "こんにちは。この声で読み上げます。";
+export const StandaloneLanguageSelect = () => {
+    const T = useT();
+    const call = useCall();
+    const locale = useAtomValue(langAtom);
+    const [state, setState] = useAtom(appStateAtom);
+    const [saving, setSaving] = useState(false);
+    const names = new Intl.DisplayNames([locale], { type: "language" });
+    const change = async (language) => {
+        const previous = state.standaloneLanguage;
+        setSaving(true);
+        setState((current) => ({ ...current, standaloneLanguage: language }));
+        if (await call("set_standalone_language", { language }) === undefined) {
+            setState((current) => current.standaloneLanguage === language ? { ...current, standaloneLanguage: previous } : current);
+        }
+        setSaving(false);
+    };
+    return (
+        <Row label={T.standalone_language} wide>{(id) => (
+            <select id={id} className={c.field} value={state.standaloneLanguage} disabled={saving}
+                onChange={(e) => change(e.target.value)}>
+                {Object.entries(SPEECH_LANGUAGES).map(([name, [code]]) => (
+                    <option key={name} value={name}>{names.of(code)}</option>
+                ))}
+            </select>
+        )}</Row>
+    );
+};
 
 /** Qwen3-TTS の話者が得意な言語 (表示用) */
 const QWEN_LANG = { aiden: "EN", dylan: "ZH", eric: "ZH", ono_anna: "JA", ryan: "EN", serena: "ZH", sohee: "KO", uncle_fu: "ZH", vivian: "ZH" };
@@ -111,7 +136,9 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
                 ))}
             </select>
             <button type="button" className={c.ghost} title={T.preview_title} disabled={!known}
-                onClick={() => call("speak", { text: PREVIEW_TEXT, routeId: route.id, preview: true })}>
+                onClick={() => call("speak", {
+                    text: SPEECH_LANGUAGES[state.standaloneLanguage][1], language: state.standaloneLanguage, routeId: route.id, preview: true,
+                })}>
                 <Icon name="play" />{T.preview}
             </button>
         </>
