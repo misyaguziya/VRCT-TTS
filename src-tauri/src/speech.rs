@@ -78,7 +78,7 @@ impl Model {
 // 上げる手順は docs/speech-runtime.md
 macro_rules! speech_version {
     () => {
-        "0.19.0"
+        "0.20.0"
     };
 }
 /// speech.cpp の Windows x64 Vulkan 版。speech.dll と同じディレクトリに ggml のバックエンドを展開する
@@ -90,23 +90,23 @@ const ZIP: Asset<'static> = Asset {
         speech_version!(),
         "-windows-x64-vulkan.zip"
     ),
-    size: 21_048_629,
-    sha256: "b9f5b6f25525c8cf1573e786a306d90568cae4e5e4518726a5474e55705f358b",
+    size: 21_198_547,
+    sha256: "cf375bfb105aa46ec982c041cd03826d7ff8aff98e31d2cc5cb103bafa3f30c2",
 };
 const RUNTIME_DLLS: &[(&str, u64, &str)] = &[
-    ("ggml-base.dll", 906_752, "9e8a04cf184567ec2eeba8742bbd4b908a00521e84e06d29bed5a3269cd4b371"),
-    ("ggml-cpu-alderlake.dll", 1_181_696, "d2770874cb4635cb42811d14609ac2815fa00771036bb7074dc8a796ca7ac888"),
-    ("ggml-cpu-cannonlake.dll", 1_225_216, "0795664960fbd2e71ffa648152c1271ef3474faf408c39c97abc0c9c9e942177"),
-    ("ggml-cpu-cascadelake.dll", 1_232_384, "9aec2716cc2d4b7972fbe82134f3ce51e35cc62334b304694de47dd23994ee7a"),
-    ("ggml-cpu-haswell.dll", 1_183_232, "2daeca18c8f8875f604e0f94dec9148cf88bff9082e8eafcf0b29799d894ad1c"),
-    ("ggml-cpu-icelake.dll", 1_232_384, "1575a6a175a44dfd14575ec7a641cdb455f9746e2b43fb46679a5d0fe74d46b6"),
-    ("ggml-cpu-sandybridge.dll", 1_224_192, "c7a94eca99fa42553d41ee45558c4e10672f5bbca8183dc73546e243008fbeff"),
-    ("ggml-cpu-skylakex.dll", 1_225_216, "aed935724909704ea206eeea2cd284b6b7b6a121104a5e927ec2f9b9a8ebda25"),
-    ("ggml-cpu-sse42.dll", 1_026_048, "db843d808ba7be9279be3259488cf41bb2fb512354aefdfe1c319dc458e62a73"),
-    ("ggml-cpu-x64.dll", 1_032_192, "ea5098ca3320cdb161ec38c0f6f76d105f156880b19300e5ed78a62bb0ad0fa9"),
-    ("ggml-vulkan.dll", 41_857_536, "34de8ca1e9e404db70648adbcc96bd8d6e2856b18a6869df3095ad876cd1436f"),
-    ("ggml.dll", 177_664, "640e978f21a6c2be58ab60137a936640d14a647135d36eb39a09bfefc959d28d"),
-    ("speech.dll", 3_011_072, "bcbccb609f85ef9c6215ba0d361da4f749b8299dc489ca8381e58ab472c9d535"),
+    ("ggml-base.dll", 906_752, "3329a7a8663d449446838387cd104c6080b6585fda2b99d6aa434f6dfd5d4c8a"),
+    ("ggml-cpu-alderlake.dll", 1_181_696, "c9b178b9122a6b4d3ae3c1a8d558b9659f93ede8f483e937e77db4e008fb3f70"),
+    ("ggml-cpu-cannonlake.dll", 1_225_216, "79bc65e77f826b2771dedfb1eaf6feaf81d73c1181474565e61c2178948fd3f7"),
+    ("ggml-cpu-cascadelake.dll", 1_232_384, "18fb2b0806ffd894595b4e614ac8f4da28cbb1c97ea0b498a7da404a24035b4b"),
+    ("ggml-cpu-haswell.dll", 1_183_232, "81a29e216edd88d2e8999473472ee2ea994000099a11a2ea3c62678630ebc6b3"),
+    ("ggml-cpu-icelake.dll", 1_232_384, "8ee1f03110723876aaf8efe2ddc9029d9d008b1b60466bab565ea87ae2f09230"),
+    ("ggml-cpu-sandybridge.dll", 1_224_192, "4fad157dcdc7e77a097987292120dcf2b8688a41d808ca3be9d3c3cdbcaaf483"),
+    ("ggml-cpu-skylakex.dll", 1_225_216, "a6d3741f94e5321c4a59a3c7e22e91b801b9980aa8149868d1e2db685a759a30"),
+    ("ggml-cpu-sse42.dll", 1_026_048, "e795bdbc6da423d031d4bebbb829502aba15782be3ffdac921210987569f74ea"),
+    ("ggml-cpu-x64.dll", 1_032_192, "716613751e8eef9f1af0fd86f8ddac219e6a2c930ed7836651b9559cf4929935"),
+    ("ggml-vulkan.dll", 41_857_536, "fa2a696e1e0683fff3b735e0e27f57632ff1dc9cf460968f3954afd1732bb4b0"),
+    ("ggml.dll", 177_664, "cdcb2607487b50c45b54e9568202cc1e1cd7adbfbe28c3ee8dd3d9ae32f44883"),
+    ("speech.dll", 3_169_280, "7a5fe06359b6e7e3c06aee60c57faa1ffa87f7cd5ad330f5a8b8df320d9543df"),
 ];
 /// HF のファイルは repo のコミットに固定 (main が差し替わっても SHA-256 で落ちるだけにならないように)。Apache-2.0
 const QWEN: Asset<'static> = Asset {

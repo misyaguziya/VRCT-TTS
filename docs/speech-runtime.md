@@ -1,6 +1,6 @@
 # speech.cpp の更新手順（Windows x64 / Vulkan）
 
-現在の Windows x64 Vulkan 版は speech.cpp v0.19.0（C API 4.7）。公開 ZIP は 21,048,629 バイトで、設定画面に約 21 MB と表示する。
+現在の Windows x64 Vulkan 版は speech.cpp v0.20.0（C API 4.8）。公開 ZIP は 21,198,547 バイトで、設定画面に約 21 MB と表示する。
 
 1. 更新前の `src-tauri` で `cargo test` を実行し、件数を控える。
 2. [最新の正式リリース](https://github.com/nyosegawa/speech.cpp/releases/latest)から Windows x64 Vulkan zip と `SHA256SUMS` を一時フォルダに取得する。アプリデータとは別の場所を使う。
@@ -18,7 +18,7 @@
 
 ## DLL の導入と移行
 
-アプリは ZIP のサイズと公開の SHA-256 を確認した後、`speech/runtime-0.19.0/` に speech.dll と ggml の DLL 12本を配置する。ggml.dll、ggml-base.dll、ggml-vulkan.dll、CPU 別の9本が対象で、speech.exe、speech.lib、speech.h は展開しない。各 DLL は一時ファイルでサイズと SHA-256 を照合してからリネームし、全13本の照合が通ると導入済みになる。起動時と設定画面での再読み込み時にも全13本を検証する。
+アプリは ZIP のサイズと公開の SHA-256 を確認した後、`speech/runtime-0.20.0/` に speech.dll と ggml の DLL 12本を配置する。ggml.dll、ggml-base.dll、ggml-vulkan.dll、CPU 別の9本が対象で、speech.exe、speech.lib、speech.h は展開しない。各 DLL は一時ファイルでサイズと SHA-256 を照合してからリネームし、全13本の照合が通ると導入済みになる。起動時と設定画面での再読み込み時にも全13本を検証する。
 
 旧版の `speech/speech.dll` だけの状態では更新が必要と表示する。版ごとに別の場所へ導入するため、途中で中断しても旧 DLL と既存モデルは使える状態で残り、再試行では不足・破損分を展開する。Windows では speech.dll を Win32 形式の絶対パスに正規化し、そのディレクトリを依存 DLL の探索に含める。NSIS は speech.cpp を同梱せず、アプリが必要に応じて取得する。
 
