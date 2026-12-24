@@ -219,7 +219,7 @@ const Display = () => {
     const setLanguage = useSetLanguage();
     return (
         <div className={c.box}>
-            <Row label={T.ui_language} wide>{(id) => (
+            <Row label={T.ui_language}>{(id) => (
                 <select id={id} className={c.field} value={lang} onChange={(e) => setLanguage(e.target.value)}>
                     {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
                 </select>
