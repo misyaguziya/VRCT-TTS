@@ -233,13 +233,13 @@ pub async fn download(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::R
     download_all(app, dir, vvms).await.map_err(network_code)
 }
 
-/// 通信の失敗 (接続できない・時間切れ・受信の途中切断) なら `Code::DownloadNetwork` を付ける。すでにコードがあるエラー (照合の失敗・中断)
+/// 通信の失敗 (接続できない・時間切れ・送信の失敗・受信の途中切断。本体の読み取りの失敗は reqwest 0.13.5 では `is_decode`) なら `Code::DownloadNetwork` を付ける。すでにコードがあるエラー (照合の失敗・中断)
 /// と、通信以外 (保存先に書けない・容量不足・HTTP の状態) はそのまま。元の英語の原文は message (`{e:#}` の全文) に残り、UI では title に出る
 fn network_code(e: anyhow::Error) -> anyhow::Error {
     if e.chain().any(|c| c.downcast_ref::<Coded>().is_some()) {
         return e;
     }
-    let network = e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request() || r.is_body()));
+    let network = e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request() || r.is_body() || r.is_decode()));
     if network { coded(Code::DownloadNetwork, format!("{e:#}")).into() } else { e }
 }
 
