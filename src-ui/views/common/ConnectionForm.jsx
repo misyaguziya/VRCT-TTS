@@ -36,7 +36,7 @@ export const ConnectionForm = () => {
             )}</Row>
             <div className={c.actions}>
                 <button type="button" className={c.ghost} disabled={saving} onClick={() => call("disconnect")}>{T.disconnect}</button>
-                <button type="submit" className={c.ghost} disabled={saving}>{T.save_connect}</button>
+                <button type="submit" className={c.primary} disabled={saving}>{T.save_connect}</button>
             </div>
         </form>
     );
