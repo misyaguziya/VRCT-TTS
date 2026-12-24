@@ -182,8 +182,10 @@
 
 .number {
     flex: 0 0 8rem;
+    max-width: 8rem;
 }
 
+/* 一覧の行: Models の .row (地 dark_888・余白 .8/1.2rem・角 .4rem) */
 .words {
     list-style: none;
     display: flex;
@@ -208,7 +210,7 @@
 
 .word_on {
     composes: dict_word;
-    outline: 1px solid var(--primary_600_color);
+    box-shadow: inset 0.2rem 0 0 var(--primary_300_color);
 }
 
 .word_text, .word_details {
@@ -230,20 +232,19 @@
 }
 
 .word_surface {
-    font-size: 1.3rem;
-    font-weight: 700;
+    font-size: 1.4rem;
     user-select: text;
 }
 
 .word_reading {
     font-size: 1.2rem;
-    color: var(--dark_350_color);
+    color: var(--dark_400_color);
     user-select: text;
 }
 
 .word_meta {
-    font-size: 1.1rem;
-    color: var(--dark_500_color);
+    font-size: 1.2rem;
+    color: var(--dark_400_color);
     white-space: nowrap;
 }
 

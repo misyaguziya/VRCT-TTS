@@ -161,33 +161,31 @@ const Dictionary = () => {
     const set = (key) => (e) => setForm({ ...form, [key]: e.target.type === "number" || e.target.type === "range" ? Number(e.target.value) : e.target.value });
     return (
         <>
-            <form className={c.box} onSubmit={submit}>
-                <Row label={T.dict_surface} wide>{(id) => (
+            <form className={c.group} onSubmit={submit}>
+                <Row label={T.dict_surface} variant="stack">{(id) => (
                     <input id={id} className={c.input} value={form.surface} onChange={set("surface")} required />
                 )}</Row>
-                <Row label={T.dict_pronunciation} wide>{(id) => (
+                <Row label={T.dict_pronunciation} variant="stack">{(id) => (
                     <input id={id} className={c.input} value={form.pronunciation} onChange={set("pronunciation")} required />
                 )}</Row>
-                <Row label={T.dict_accent} wide>{(id) => (
+                <Row label={T.dict_accent} desc={T.dict_accent_hint} variant="stack">{(id) => (
                     <input id={id} className={`${c.input} ${s.number}`} type="number" min={0} max={99} value={form.accentType}
                         onChange={set("accentType")} />
                 )}</Row>
-                <p className={c.hint_wide}>{T.dict_accent_hint}</p>
-                <Row label={T.dict_priority} wide>{(id) => (
+                <Row label={T.dict_priority} desc={T.dict_priority_hint} variant="stack">{(id) => (
                     <div className={c.range_control}>
                         <input id={id} type="range" className={c.range} min={0} max={10} step={1} value={form.priority}
-                            onChange={set("priority")} />
+                            style={{ "--fill": `${form.priority * 10}%` }} onChange={set("priority")} />
                         <span className={c.range_value}>{form.priority}</span>
                     </div>
                 )}</Row>
-                <p className={c.hint_wide}>{T.dict_priority_hint}</p>
                 <ErrorBox message={error} />
                 <div className={c.actions}>
                     {editing !== null && <button type="button" className={c.ghost} onClick={reset}>{T.cancel}</button>}
                     <button type="submit" className={c.primary}>{editing === null ? T.dict_add : T.dict_update}</button>
                 </div>
             </form>
-            <section className={c.box} aria-label={T.dict_words(words.length)}>
+            <section className={c.group} aria-label={T.dict_words(words.length)}>
                 <h2 className={c.box_title}>{T.dict_words(words.length)}</h2>
                 {words.length === 0 && <p className={c.muted}>{T.dict_empty}</p>}
                 <ul className={s.words}>

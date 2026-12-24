@@ -39,6 +39,37 @@
     gap: 0.8rem 1.2rem;
 }
 
+/* 入力をラベル (+ 説明) の下に左端から置く行 (辞書のフォーム)。ラベルが何文字でも入力欄の左端が同じ位置にそろい、スライダーも入力欄と同じ幅になる。
+   .row の列の flex 指定 (横並び用) を、縦並びでは効かないよう打ち消す */
+.row_stack {
+    composes: row;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.6rem;
+}
+
+.row_stack .card_label,
+.row_stack .card_label:has(.desc),
+.row_stack .control,
+.row_stack .card_label:has(.desc) + .control,
+.row_stack .control:has(> .input) {
+    flex: none;
+    min-width: 0;
+}
+
+.row_stack .control,
+.row_stack .control:has(> .input) {
+    justify-content: flex-start;
+    max-width: 36rem;
+    margin-left: 0;
+}
+
+.row_stack .range_control {
+    max-width: none;
+    flex: 1 1 auto;
+}
+
 .card_label {
     flex: 0 1 auto; /* v2: 説明なしの行はラベルを中身の幅 (最小 6rem) にして入力欄に幅を回す。token の placeholder が全文入る */
     min-width: 6rem;

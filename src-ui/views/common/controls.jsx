@@ -10,11 +10,12 @@ export { c as controls };
 
 /**
  * ラベル + 入力の1行 (VRCT の SettingCard: 左にラベルと説明、右に入力)。children に id を渡すため render prop にする。
- * variant: "compact" = メインの展開パネル用 (余白を詰める)、"inline" = 1行の入力 (ラベルは折り返さない)
+ * variant: "compact" = メインの展開パネル用 (余白を詰める)、"inline" = 1行の入力 (ラベルは折り返さない)、
+ *          "stack" = ラベル (+ 説明) の下に入力を左端から置く (入力欄の左端がそろう。辞書のフォーム用)
  */
 export const Row = ({ label, desc, variant, children }) => {
     const id = useId();
-    const cls = variant === "compact" ? c.row_compact : variant === "inline" ? c.row_inline : c.row;
+    const cls = variant === "compact" ? c.row_compact : variant === "inline" ? c.row_inline : variant === "stack" ? c.row_stack : c.row;
     return (
         <div className={cls}>
             <div className={c.card_label}>
