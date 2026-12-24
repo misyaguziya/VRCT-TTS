@@ -645,10 +645,18 @@ impl Speech {
         self.refresh();
     }
 
-    /// ダウンロード操作の最後 (`refresh` の後) に呼ぶ。古い版のファイルの掃除は `clean_after_download` の条件が揃ったときだけ
-    pub fn clean_old_runtimes(&self, download_ok: bool) {
-        let loaded = lock(&self.lib).is_ok();
-        clean_after_download(&self.dir, &self.runtime_dir(), RUNTIME_DLLS, download_ok, loaded, &self.cancel_download);
+    /// ダウンロード操作の最後に呼ぶ (`finish_download`)。`refresh` と古い版の掃除が済むまで、呼び出し側は次のダウンロードを始めさせない
+    pub fn finish_download(&self, m: Model, download_ok: bool) {
+        let (dir, runtime) = (&self.dir, self.runtime_dir());
+        let cancel = &self.cancel_download;
+        finish_download(
+            m,
+            download_ok,
+            || self.refresh(),
+            || lock(&self.lib).is_ok(),
+            cancel,
+            || remove_old_runtimes(dir, &runtime, RUNTIME_DLLS, &OLD_RELEASES, cancel),
+        );
     }
 
     /// 導入状態を調べ直し (SHA-256 確認)、speech.dll を読み、ルートに合わせてロード/アンロードする。
@@ -1190,13 +1198,42 @@ fn old_runtime_dirs(speech_dir: &Path, current: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// アプリが過去に作った、今の版より前の `runtime-<版>` (削除してよいのはこれだけ。名前の形が合うだけのフォルダーは消さない)。
-/// 公開版 v2.1.0 (speech.cpp 0.16.0) は旧配置で、`runtime-<版>` を作るのは未公開の開発版 (`a143d49` の 0.19.0) だけ。
-/// 版を上げるときは、前の版がここに入っていることを確かめる (docs/speech-runtime.md)
-const KNOWN_OLD_RUNTIMES: [&str; 1] = ["runtime-0.19.0"];
-/// 旧配置 (speech フォルダー直下。v2.1.0 まで)
-const LEGACY_FILES: [&str; 2] = ["speech.dll", "speech.dll.sha256"];
-/// 別プロセス (旧版のアプリ) が使っている・導入しているかもしれないとみなす、最後の更新からの時間
+/// (ファイル名, サイズ, SHA-256)
+type Dll<'a> = (&'a str, u64, &'a str);
+
+/// アプリが過去に配った古い版の表。**消してよいのは、中身がこの表と一致するものだけ** (名前が合うだけの利用者のファイルは消さない)。
+/// 新しい版が出ても増やさない (公開版 v2.1.0 の旧配置と、未公開の開発版 `a143d49` の 0.19.0 の 2 つだけ)。
+struct OldReleases<'a> {
+    /// (`runtime-<版>` のフォルダー名, その版の DLL の表)
+    runtimes: &'a [(&'a str, &'a [Dll<'a>])],
+    /// 旧配置の speech.dll (公開版 v2.1.0 の speech.cpp 0.16.0)。`speech.dll.sha256` はこの SHA-256 の文字列だけを持つファイル
+    legacy: Dll<'a>,
+}
+
+/// 開発版 (`a143d49`) の speech.cpp 0.19.0 の DLL 13 本 (その時点の `RUNTIME_DLLS`)
+const RUNTIME_0_19_0: &[Dll] = &[
+    ("ggml-base.dll", 906_752, "9e8a04cf184567ec2eeba8742bbd4b908a00521e84e06d29bed5a3269cd4b371"),
+    ("ggml-cpu-alderlake.dll", 1_181_696, "d2770874cb4635cb42811d14609ac2815fa00771036bb7074dc8a796ca7ac888"),
+    ("ggml-cpu-cannonlake.dll", 1_225_216, "0795664960fbd2e71ffa648152c1271ef3474faf408c39c97abc0c9c9e942177"),
+    ("ggml-cpu-cascadelake.dll", 1_232_384, "9aec2716cc2d4b7972fbe82134f3ce51e35cc62334b304694de47dd23994ee7a"),
+    ("ggml-cpu-haswell.dll", 1_183_232, "2daeca18c8f8875f604e0f94dec9148cf88bff9082e8eafcf0b29799d894ad1c"),
+    ("ggml-cpu-icelake.dll", 1_232_384, "1575a6a175a44dfd14575ec7a641cdb455f9746e2b43fb46679a5d0fe74d46b6"),
+    ("ggml-cpu-sandybridge.dll", 1_224_192, "c7a94eca99fa42553d41ee45558c4e10672f5bbca8183dc73546e243008fbeff"),
+    ("ggml-cpu-skylakex.dll", 1_225_216, "aed935724909704ea206eeea2cd284b6b7b6a121104a5e927ec2f9b9a8ebda25"),
+    ("ggml-cpu-sse42.dll", 1_026_048, "db843d808ba7be9279be3259488cf41bb2fb512354aefdfe1c319dc458e62a73"),
+    ("ggml-cpu-x64.dll", 1_032_192, "ea5098ca3320cdb161ec38c0f6f76d105f156880b19300e5ed78a62bb0ad0fa9"),
+    ("ggml-vulkan.dll", 41_857_536, "34de8ca1e9e404db70648adbcc96bd8d6e2856b18a6869df3095ad876cd1436f"),
+    ("ggml.dll", 177_664, "640e978f21a6c2be58ab60137a936640d14a647135d36eb39a09bfefc959d28d"),
+    ("speech.dll", 3_011_072, "bcbccb609f85ef9c6215ba0d361da4f749b8299dc489ca8381e58ab472c9d535"),
+];
+
+const OLD_RELEASES: OldReleases = OldReleases {
+    runtimes: &[("runtime-0.19.0", RUNTIME_0_19_0)],
+    // v2.1.0 の `DLL_SIZE` / `DLL_SHA256`
+    legacy: ("speech.dll", 45_921_792, "ed6f66f4f3aae4000c6cca018b1144a4480372bc89b0f4d61941e9a207a02caf"),
+};
+const LEGACY_MARKER: &str = "speech.dll.sha256";
+/// 別プロセス (旧版のアプリ) が使っている・導入しているかもしれないとみなす、最後の更新からの時間 (目安。実行中かどうかを確かめるものではない)
 const RECENT: Duration = Duration::from_secs(10 * 60);
 
 /// 最近更新された (時刻が読めない・未来のときも、安全側で最近とみなす)
@@ -1209,66 +1246,113 @@ fn is_plain_dir(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_dir() && is_plain(&m))
 }
 
-/// 古い `runtime-<版>` を片づける。中身が DLL の名前 (`names`) のふつうのファイルだけで、どれも最近更新されていないときだけ、
-/// ファイルを 1 本ずつ消し、空になったフォルダーを `remove_dir` (再帰でない) で消す。
-/// 未知のファイル・フォルダー・リンク・`.part` が 1 つでもあれば何も消さない
-fn remove_old_runtime_dir(dir: &Path, names: &[&str]) {
-    let Ok(meta) = dir.symlink_metadata() else { return };
+/// 候補のファイルが、表のとおりの (ふつうの・最近更新されていない・サイズが合い SHA-256 が合う) 配布物か。
+/// SHA-256 はサイズが合うときだけ計算する
+fn is_known_file(path: &Path, size: u64, sha: &str) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_file() && is_plain(&m) && !recently_touched(&m) && m.len() == size) && sha256_file(path).is_ok_and(|h| h == sha)
+}
+
+/// 古い `runtime-<版>` の削除計画。フォルダーが本物で最近更新されておらず、中の**すべて**が表の名前で内容も表と一致するときだけ、
+/// そのファイルを返す (1 つでも違うもの・未知のもの・リンク・`.part` があれば None、空のフォルダーも None)
+fn plan_old_runtime_dir(dir: &Path, table: &[Dll]) -> Option<Vec<PathBuf>> {
+    let meta = dir.symlink_metadata().ok()?;
     if !meta.is_dir() || !is_plain(&meta) || recently_touched(&meta) {
-        return;
+        return None;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut files = Vec::new();
-    for e in entries {
-        let Ok(e) = e else { return };
-        let known = e.file_name().to_str().is_some_and(|n| names.contains(&n));
-        match e.path().symlink_metadata() {
-            Ok(m) if known && m.is_file() && is_plain(&m) && !recently_touched(&m) => files.push(e.path()),
-            _ => return,
+    for e in std::fs::read_dir(dir).ok()? {
+        let e = e.ok()?;
+        let name = e.file_name();
+        let &(_, size, sha) = table.iter().find(|d| Some(d.0) == name.to_str())?;
+        if !is_known_file(&e.path(), size, sha) {
+            return None;
         }
+        files.push(e.path());
     }
-    for f in files {
-        let _ = std::fs::remove_file(f);
-    }
-    let _ = std::fs::remove_dir(dir);
+    (!files.is_empty()).then_some(files)
 }
 
-/// 旧配置のファイルを消す (名前は列挙した実際の名前で比べ、ふつうのファイルで、最近更新されていないものだけ)
-fn remove_legacy_file(path: &Path) {
-    if path.symlink_metadata().is_ok_and(|m| m.is_file() && is_plain(&m) && !recently_touched(&m)) {
-        let _ = std::fs::remove_file(path);
-    }
+/// 旧配置の `speech.dll.sha256`: 中身が既知の SHA-256 の文字列 (前後の空白・改行は無視) のときだけ
+fn is_known_marker(path: &Path, sha: &str) -> bool {
+    let ok = |m: &std::fs::Metadata| m.is_file() && is_plain(m) && !recently_touched(m) && m.len() <= 256;
+    path.symlink_metadata().is_ok_and(|m| ok(&m)) && std::fs::read_to_string(path).is_ok_and(|t| t.trim() == sha)
 }
 
-/// 今の版が全部照合できているときだけ、古い版のファイルを消す。使用中などで消せなくても無視する。
-/// 削除は既知の旧版 (`KNOWN_OLD_RUNTIMES`) の中の既知の DLL 名のファイルと、旧配置の 2 ファイルだけ。
-/// `speech` フォルダー自体とその親 (データのフォルダー) がリンクのとき、`.part` (別の導入の途中) があるときは何もしない。
-/// models・参照声・設定・リンク・未知のものには触れず、リンクの先もたどらない
-fn remove_old_runtimes(speech_dir: &Path, runtime: &Path, dlls: &[(&str, u64, &str)]) {
-    if !is_plain_dir(speech_dir) || !speech_dir.parent().is_some_and(is_plain_dir) || !runtime_verified(runtime, dlls) {
-        return;
+/// 掃除でやること (計画)。確かめた中身がそのまま消す対象
+#[derive(Debug, Default, PartialEq)]
+struct Plan {
+    /// 消すファイル
+    files: Vec<PathBuf>,
+    /// 中身を全部消した後に、空なら `remove_dir` (再帰でない) で消すフォルダー
+    dirs: Vec<PathBuf>,
+}
+
+/// 掃除全体を見送る条件を確かめ、消してよいものを選ぶ。何も見送れなくても、確かめた中身が表と合うものだけを返す。
+/// 掃除全体を見送る (空の計画): データのフォルダーから `speech` までの経路 (ルートまで全部) のどれかがリンク・再解析ポイントか確認できない、
+/// 今の版の全 DLL が (リンクでなく) SHA-256 まで通らない、`speech` の一覧が取れない・1 つでも項目が読めない、
+/// `speech` 直下に `*.part` がある (別のアプリが取得中かもしれない)。
+/// 候補ごとに残す: 10 分以内に更新された・名前か中身が表と違う・リンクのもの
+fn plan_cleanup(speech_dir: &Path, runtime: &Path, dlls: &[Dll], old: &OldReleases) -> Plan {
+    let none = Plan::default();
+    if speech_dir.ancestors().filter(|a| !a.as_os_str().is_empty()).any(|a| !is_plain_dir(a)) || !is_plain_dir(runtime) {
+        return none;
     }
-    let entries: Vec<_> = std::fs::read_dir(speech_dir).into_iter().flatten().flatten().collect();
+    let runtime_plain = dlls.iter().all(|d| runtime.join(d.0).symlink_metadata().is_ok_and(|m| m.is_file() && is_plain(&m)));
+    if !runtime_plain || !runtime_verified(runtime, dlls) {
+        return none;
+    }
+    let Ok(read) = std::fs::read_dir(speech_dir) else { return none };
+    let mut entries = Vec::new();
+    for e in read {
+        let Ok(e) = e else { return none };
+        entries.push(e);
+    }
     if entries.iter().any(|e| e.path().extension().is_some_and(|x| x == "part")) {
-        return;
+        return none;
     }
-    let names: Vec<&str> = dlls.iter().map(|d| d.0).collect();
+    let mut plan = Plan::default();
     for e in entries {
         let name = e.file_name();
         let Some(name) = name.to_str() else { continue };
-        if KNOWN_OLD_RUNTIMES.contains(&name) && Some(e.file_name().as_os_str()) != runtime.file_name() {
-            remove_old_runtime_dir(&e.path(), &names);
-        } else if LEGACY_FILES.contains(&name) {
-            remove_legacy_file(&e.path());
+        if let Some(&(_, table)) = old.runtimes.iter().find(|r| r.0 == name).filter(|_| Some(e.file_name().as_os_str()) != runtime.file_name()) {
+            if let Some(files) = plan_old_runtime_dir(&e.path(), table) {
+                plan.files.extend(files);
+                plan.dirs.push(e.path());
+            }
+        } else if (name == old.legacy.0 && is_known_file(&e.path(), old.legacy.1, old.legacy.2)) || (name == LEGACY_MARKER && is_known_marker(&e.path(), old.legacy.2)) {
+            plan.files.push(e.path());
         }
+    }
+    plan
+}
+
+/// 計画を実行する。**最初の削除の直前に**取り消しをもう一度見る。使用中などで消せなくても無視する
+fn run_plan(plan: &Plan, cancel: &AtomicBool) {
+    if plan.files.is_empty() || cancel.load(Ordering::SeqCst) {
+        return;
+    }
+    for f in &plan.files {
+        let _ = std::fs::remove_file(f);
+    }
+    // 空になったときだけ消える (計画のあとに入った未知の項目があれば、消さない)
+    for d in &plan.dirs {
+        let _ = std::fs::remove_dir(d);
     }
 }
 
-/// 掃除の入口。ダウンロード操作が最後まで成功 (選んだモデルまで) し、今の版が読み込めて (`open_lib` まで成功)、
-/// 取り消されていないときだけ、最後に 1 回行う。ここまでのどれかが外れたら何も消さない
-fn clean_after_download(speech_dir: &Path, runtime: &Path, dlls: &[(&str, u64, &str)], download_ok: bool, loaded: bool, cancel: &AtomicBool) {
-    if download_ok && loaded && !cancel.load(Ordering::SeqCst) {
-        remove_old_runtimes(speech_dir, runtime, dlls);
+/// 古い版のファイルを消す (計画 → 実行)。消すのは、アプリが過去に配った物と内容が一致するものだけ。
+/// models・参照声・設定・リンク・利用者のファイルには触れず、リンクの先もたどらない
+fn remove_old_runtimes(speech_dir: &Path, runtime: &Path, dlls: &[Dll], old: &OldReleases, cancel: &AtomicBool) {
+    run_plan(&plan_cleanup(speech_dir, runtime, dlls, old), cancel);
+}
+
+/// ダウンロード操作の完了: 導入状態を調べ直し (`refresh` = 新しい版を読み込む)、そのあとで、次の条件がそろえば掃除する (最後に 1 回)。
+/// speech.cpp を使うモデル (Supertonic は対象外) のダウンロードが最後まで成功し、新しい版が読み込めて (`open_lib` まで成功)、
+/// 取り消されていない。取り消しは、掃除に入る直前と、最初の削除の直前にも見る
+fn finish_download(m: Model, download_ok: bool, refresh: impl FnOnce(), loaded: impl FnOnce() -> bool, cancel: &AtomicBool, clean: impl FnOnce()) {
+    refresh();
+    if download_ok && m.gpu() && loaded() && !cancel.load(Ordering::SeqCst) {
+        clean();
     }
 }
 
@@ -1514,7 +1598,10 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     const ABC_SHA: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    const TEST_DLLS: [(&str, u64, &str); 2] = [("speech.dll", 3, ABC_SHA), ("ggml.dll", 3, ABC_SHA)];
+    const TEST_DLLS: [Dll; 2] = [("speech.dll", 3, ABC_SHA), ("ggml.dll", 3, ABC_SHA)];
+    /// 試験用の偽の配布物の表: 0.19.0 の DLL 2 本と旧配置の speech.dll は、どれも中身が `abc`
+    const TEST_OLD: OldReleases = OldReleases { runtimes: &[("runtime-0.19.0", &TEST_DLLS as &[Dll])], legacy: ("speech.dll", 3, ABC_SHA) };
+    const OLD_AGE: &[u8] = b"abc";
 
     /// データのフォルダー (`<tmp>/vrct-tts-<name>-<pid>`)。中に `speech` を作る
     fn temp(name: &str) -> PathBuf {
@@ -1536,6 +1623,12 @@ mod tests {
         #[cfg(windows)]
         std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0200_0000); // フォルダーも開く (FILE_FLAG_BACKUP_SEMANTICS)
         o.open(p).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+    }
+
+    /// 古い時刻で置く
+    fn put_aged(p: &Path, body: &[u8]) {
+        put(p, body);
+        age(p);
     }
 
     /// 中身ごとの一覧 (リンクはたどらず名前だけ)。保護するものが「存在」だけでなく中身も同じことを比べる
@@ -1584,17 +1677,17 @@ mod tests {
         cur
     }
 
-    /// 掃除の入口を全部そろえて呼ぶ
+    /// 掃除 (計画 → 実行)
     fn clean(speech: &Path, cur: &Path) {
-        clean_after_download(speech, cur, &TEST_DLLS, true, true, &AtomicBool::new(false));
+        remove_old_runtimes(speech, cur, &TEST_DLLS, &TEST_OLD, &AtomicBool::new(false));
     }
 
-    /// 古い版 (アプリが作った `runtime-0.19.0` と旧配置)。DLL の名前のファイルだけで、時刻は古い
+    /// 古い版 (アプリが配った `runtime-0.19.0` の DLL と旧配置)。中身は表のとおりで、時刻は古い
     fn put_old(speech: &Path) -> Vec<PathBuf> {
-        for o in ["runtime-0.19.0/speech.dll", "runtime-0.19.0/ggml.dll", "speech.dll", "speech.dll.sha256"] {
-            put(&speech.join(o), b"old");
-            age(&speech.join(o));
+        for o in ["runtime-0.19.0/speech.dll", "runtime-0.19.0/ggml.dll", "speech.dll"] {
+            put_aged(&speech.join(o), OLD_AGE);
         }
+        put_aged(&speech.join("speech.dll.sha256"), format!("  {ABC_SHA}\r\n").as_bytes());
         age(&speech.join("runtime-0.19.0"));
         ["runtime-0.19.0", "speech.dll", "speech.dll.sha256"].iter().map(|o| speech.join(o)).collect()
     }
@@ -1605,10 +1698,9 @@ mod tests {
         for k in ["models/a.gguf", "models/a.gguf.sha256", "models/a.part", "LICENSE-speech.cpp.txt", "runtime-0.19.0.bak/speech.dll", "runtime-latest/speech.dll", "runtime-/x"] {
             put(&s.join(k), k.as_bytes());
         }
-        // 名前の形は合うが、アプリが作った版と確認できない (将来の版・知らない版・同じ形のユーザーのフォルダー)
+        // 名前の形は合うが、アプリが配った版と確認できない (将来の版・知らない版・同じ形のユーザーのフォルダー)。中身が `abc` でも残る
         for k in ["runtime-0.21.0/speech.dll", "runtime-0.16.0/speech.dll", "runtime-0.16.0/ggml.dll", "runtime-9.9.9/ref.wav"] {
-            put(&s.join(k), k.as_bytes());
-            age(&s.join(k));
+            put_aged(&s.join(k), OLD_AGE);
         }
         for d in ["runtime-0.21.0", "runtime-0.16.0", "runtime-9.9.9"] {
             age(&s.join(d));
@@ -1662,13 +1754,18 @@ mod tests {
     }
 
     #[test]
-    fn known_old_list_is_old_only() {
-        assert!(!KNOWN_OLD_RUNTIMES.contains(&concat!("runtime-", speech_version!())), "今の版は旧版に入れない");
-        assert!(KNOWN_OLD_RUNTIMES.iter().all(|n| n.starts_with("runtime-") && n.len() > "runtime-".len()));
+    fn old_release_tables_are_sane() {
+        let hex = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        assert!(OLD_RELEASES.runtimes.iter().all(|r| r.0 != concat!("runtime-", speech_version!())), "今の版は旧版に入れない");
+        assert_eq!(OLD_RELEASES.runtimes.len(), 1, "新しい版が出ても増やさない (0.19.0 だけ)");
+        assert_eq!(RUNTIME_0_19_0.len(), 13);
+        assert!(RUNTIME_0_19_0.iter().all(|d| d.0.ends_with(".dll") && d.1 > 0 && hex(d.2)));
+        assert!(RUNTIME_0_19_0.iter().all(|d| RUNTIME_DLLS.iter().any(|c| c.0 == d.0)), "名前は今の表と同じ");
+        assert!(hex(OLD_RELEASES.legacy.2) && OLD_RELEASES.legacy.1 == 45_921_792);
     }
 
     #[test]
-    fn cleans_known_old_after_successful_download() {
+    fn cleans_only_files_matching_known_releases() {
         let data = temp("clean");
         let speech = data.join("speech");
         put_keepers(&data);
@@ -1677,7 +1774,7 @@ mod tests {
         let before = snapshot(&data);
         clean(&speech, &cur);
         assert!(runtime_verified(&cur, &TEST_DLLS), "今の版は残る");
-        assert!(old.iter().all(|p| !p.exists()), "古い版 (フォルダーごと)・旧配置は消える");
+        assert!(old.iter().all(|p| !p.exists()), "表と一致する古い版 (フォルダーごと)・旧配置・sha256 は消える");
         // 消えたのは古い版の 4 ファイルとフォルダーだけ。残りは中身まで同じ
         let mut expect = before.clone();
         expect.retain(|k, _| !(k == "speech\\runtime-0.19.0" || k.starts_with("speech\\runtime-0.19.0\\") || k == "speech\\speech.dll" || k == "speech\\speech.dll.sha256"));
@@ -1688,16 +1785,67 @@ mod tests {
     }
 
     #[test]
+    fn same_name_with_other_content_is_left_alone() {
+        // 名前は同じでも、中身が配布物と違う (利用者が置いた別のファイル) ものは消さない
+        let data = temp("content");
+        let speech = data.join("speech");
+        let cur = install_current(&speech);
+        // 旧版のフォルダー: 1 本でも中身が違えば、フォルダー全体 (中身が合う DLL も) 触れない
+        put_aged(&speech.join("runtime-0.19.0/speech.dll"), OLD_AGE);
+        put_aged(&speech.join("runtime-0.19.0/ggml.dll"), b"xyz"); // サイズは合うが SHA-256 が違う
+        age(&speech.join("runtime-0.19.0"));
+        // 旧配置: 同じサイズの別の中身・サイズが違う中身・別の SHA-256 の文字列
+        put_aged(&speech.join("speech.dll"), b"xyz");
+        put_aged(&speech.join("speech.dll.sha256"), b"0000");
+        let before = snapshot(&data);
+        clean(&speech, &cur);
+        assert_eq!(snapshot(&data), before, "同サイズ・別の中身");
+        put_aged(&speech.join("speech.dll"), b"abcd"); // サイズが違う
+        let before = snapshot(&data);
+        clean(&speech, &cur);
+        assert_eq!(snapshot(&data), before, "別のサイズ");
+        // 中身が配布物と同じものだけが消える (sha256 の文字列は前後の空白・改行を無視)
+        put_aged(&speech.join("speech.dll"), OLD_AGE);
+        put_aged(&speech.join("speech.dll.sha256"), format!("\n{ABC_SHA}  \n").as_bytes());
+        clean(&speech, &cur);
+        assert!(!speech.join("speech.dll").exists() && !speech.join("speech.dll.sha256").exists());
+        assert!(speech.join("runtime-0.19.0").exists(), "旧版のフォルダーは中身が違うまま残る");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn empty_same_name_folder_is_left_alone() {
+        let data = temp("empty");
+        let speech = data.join("speech");
+        let cur = install_current(&speech);
+        std::fs::create_dir_all(speech.join("runtime-0.19.0")).unwrap();
+        age(&speech.join("runtime-0.19.0"));
+        let before = snapshot(&data);
+        clean(&speech, &cur);
+        assert_eq!(snapshot(&data), before);
+        assert!(speech.join("runtime-0.19.0").is_dir(), "空の同名フォルダーは消さない");
+        // ほかに消すものがある掃除 (旧配置) と一緒でも、空の同名フォルダーは消さない
+        put_aged(&speech.join("speech.dll"), OLD_AGE);
+        clean(&speech, &cur);
+        assert!(!speech.join("speech.dll").exists(), "旧配置は消える");
+        assert!(speech.join("runtime-0.19.0").is_dir(), "空の同名フォルダーは残る");
+        // 既知の中身を消した結果、空になったときだけ消える
+        put_aged(&speech.join("runtime-0.19.0/ggml.dll"), OLD_AGE);
+        age(&speech.join("runtime-0.19.0"));
+        clean(&speech, &cur);
+        assert!(!speech.join("runtime-0.19.0").exists());
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
     fn old_runtime_with_unknown_content_is_left_alone() {
-        // 知らないファイル・フォルダー・参照音声・リンクが 1 つでもあれば、そのフォルダーは (DLL も) 触れない
+        // 知らないファイル・フォルダー・参照音声が 1 つでもあれば、そのフォルダーは (DLL も) 触れない
         for (i, extra) in ["ref.wav", "notes/readme.txt", "ggml.dll.bak", "SPEECH.DLL.part", "speech.dll.sha256"].into_iter().enumerate() {
             let data = temp(&format!("unknown{i}"));
             let speech = data.join("speech");
             let cur = install_current(&speech);
-            put(&speech.join("runtime-0.19.0/speech.dll"), b"old");
-            put(&speech.join("runtime-0.19.0").join(extra), b"user data");
-            age(&speech.join("runtime-0.19.0").join(extra));
-            age(&speech.join("runtime-0.19.0/speech.dll"));
+            put_aged(&speech.join("runtime-0.19.0/speech.dll"), OLD_AGE);
+            put_aged(&speech.join("runtime-0.19.0").join(extra), b"user data");
             age(&speech.join("runtime-0.19.0"));
             let before = snapshot(&data);
             clean(&speech, &cur);
@@ -1707,46 +1855,30 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_removed_unless_every_condition_holds() {
+    fn current_runtime_must_be_verified_and_plain() {
         let data = temp("gates");
         let speech = data.join("speech");
         put_keepers(&data);
         put_old(&speech);
         let cur = speech.join("runtime-0.20.0");
         let before = snapshot(&data);
-        let run = |ok: bool, loaded: bool, cancel: bool| {
-            clean_after_download(&speech, &cur, &TEST_DLLS, ok, loaded, &AtomicBool::new(cancel));
-            assert_eq!(snapshot(&data), before, "ok={ok} loaded={loaded} cancel={cancel}");
-        };
-        // 今の版が無い
-        run(true, true, false);
-        // 導入が失敗した (壊れた zip・DLL が足りない zip・ハッシュ違い・サイズ違い) あとは、呼び出しが download_ok=false で掃除を呼ぶ。
-        // 中途のファイルが今の版の置き場に残っても、古い版・関係ないものは変わらない
+        clean(&speech, &cur); // 今の版が無い
+        assert_eq!(snapshot(&data), before);
+        // 導入が失敗した (壊れた zip・DLL 不足・ハッシュ違い・サイズ違い): 中途ファイルが残っても、今の版の照合が通らず何も消えない
         for zip in [
             b"invalid ZIP".to_vec(),
             build_zip(&[("speech.dll", 0, b"abc")]),
             build_zip(&[("speech.dll", 0, b"abc"), ("ggml.dll", 0, b"bad")]),
             build_zip(&[("speech.dll", 0, b"abc"), ("ggml.dll", 0, b"abcd")]),
         ] {
-            let r = install_runtime(&zip, &cur, &TEST_DLLS);
-            assert!(r.is_err() && !runtime_verified(&cur, &TEST_DLLS));
+            assert!(install_runtime(&zip, &cur, &TEST_DLLS).is_err() && !runtime_verified(&cur, &TEST_DLLS));
             let partial = snapshot(&data);
-            clean_after_download(&speech, &cur, &TEST_DLLS, r.is_ok(), true, &AtomicBool::new(false));
-            assert_eq!(snapshot(&data), partial);
-            // 失敗を無視して呼んだとしても、今の版の照合が通らないので何も消えない
-            clean_after_download(&speech, &cur, &TEST_DLLS, true, true, &AtomicBool::new(false));
+            clean(&speech, &cur);
             assert_eq!(snapshot(&data), partial);
         }
         std::fs::remove_dir_all(&cur).unwrap();
-        assert_eq!(snapshot(&data), before);
-        // 導入は済んだが、後の工程 (モデル・ライセンス) が失敗 / 読み込めない / 取り消された
-        install_current(&speech);
-        let after_install = snapshot(&data);
-        for (ok, loaded, cancel) in [(false, true, false), (true, false, false), (true, true, true), (false, false, true)] {
-            clean_after_download(&speech, &cur, &TEST_DLLS, ok, loaded, &AtomicBool::new(cancel));
-            assert_eq!(snapshot(&data), after_install, "ok={ok} loaded={loaded} cancel={cancel}");
-        }
         // 今の版の欠け・同じサイズの破損
+        install_current(&speech);
         std::fs::remove_file(cur.join("ggml.dll")).unwrap();
         clean(&speech, &cur);
         put(&cur.join("ggml.dll"), b"bad");
@@ -1761,6 +1893,69 @@ mod tests {
     }
 
     #[test]
+    fn finish_download_cleans_last_and_only_when_everything_succeeded() {
+        use std::cell::RefCell;
+        let run = |m: Model, ok: bool, loaded: bool, cancel: bool| {
+            let log = RefCell::new(Vec::new());
+            finish_download(
+                m,
+                ok,
+                || log.borrow_mut().push("refresh"),
+                || {
+                    log.borrow_mut().push("loaded?");
+                    loaded
+                },
+                &AtomicBool::new(cancel),
+                || log.borrow_mut().push("clean"),
+            );
+            log.into_inner()
+        };
+        // 成功 (speech.cpp を使うモデルならどれも): 調べ直し (読み込み) → 読めたか → 掃除、の順
+        for m in [Model::Qwen, Model::Irodori, Model::IrodoriV5] {
+            assert_eq!(run(m, true, true, false), ["refresh", "loaded?", "clean"]);
+        }
+        // ダウンロードの失敗・中断 / 読み込めない / 取り消された / Supertonic (speech.cpp ではない) は、調べ直しだけで掃除しない
+        for (m, ok, loaded, cancel) in [(Model::Qwen, false, true, false), (Model::Qwen, true, false, false), (Model::Qwen, true, true, true), (Model::Supertonic, true, true, false)] {
+            let log = run(m, ok, loaded, cancel);
+            assert_eq!(log[0], "refresh");
+            assert!(!log.contains(&"clean"), "{m:?} ok={ok} loaded={loaded} cancel={cancel}: {log:?}");
+        }
+    }
+
+    #[test]
+    fn cancel_is_checked_right_before_the_first_deletion() {
+        let data = temp("cancel");
+        let speech = data.join("speech");
+        put_keepers(&data);
+        put_old(&speech);
+        let cur = install_current(&speech);
+        let before = snapshot(&data);
+        // 計画 (検証と列挙) が終わったあとで取り消されたら、何も消えない
+        let plan = plan_cleanup(&speech, &cur, &TEST_DLLS, &TEST_OLD);
+        assert!(plan.files.len() == 4 && plan.dirs.len() == 1);
+        let cancel = AtomicBool::new(false);
+        cancel.store(true, Ordering::SeqCst);
+        run_plan(&plan, &cancel);
+        assert_eq!(snapshot(&data), before);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn folder_is_removed_non_recursively() {
+        // 計画のあと (検査後・削除前) に旧版のフォルダーへ未知の項目が足されても、フォルダーごと消さない
+        let data = temp("race");
+        let speech = data.join("speech");
+        put_old(&speech);
+        let cur = install_current(&speech);
+        let plan = plan_cleanup(&speech, &cur, &TEST_DLLS, &TEST_OLD);
+        put(&speech.join("runtime-0.19.0/ref.wav"), b"user data added after the check");
+        run_plan(&plan, &AtomicBool::new(false));
+        assert!(!speech.join("runtime-0.19.0/speech.dll").exists(), "計画した既知のファイルは消える");
+        assert_eq!(std::fs::read(speech.join("runtime-0.19.0/ref.wav")).unwrap(), b"user data added after the check");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
     fn busy_old_versions_are_left_alone() {
         // 最近更新された (別のアプリが展開中かもしれない)・.part がある (導入の途中) 旧版は触れない
         let data = temp("busy");
@@ -1769,7 +1964,7 @@ mod tests {
         put_old(&speech);
         let old_dir = speech.join("runtime-0.19.0");
 
-        // speech フォルダー直下の .part (別のアプリの ZIP / DLL の取得中) は、旧版も旧配置も触れない
+        // speech フォルダー直下の .part (別のアプリの ZIP / DLL の取得中) は、掃除全体を見送る
         put(&speech.join("speech.zip.part"), b"half");
         let snap = snapshot(&data);
         clean(&speech, &cur);
@@ -1777,7 +1972,7 @@ mod tests {
         std::fs::remove_file(speech.join("speech.zip.part")).unwrap();
 
         // 旧版のファイルが今書かれた。その旧版のフォルダーだけ残る (旧配置は消える)
-        put(&old_dir.join("ggml.dll"), b"old");
+        put(&old_dir.join("ggml.dll"), OLD_AGE);
         let snap = snapshot(&old_dir);
         clean(&speech, &cur);
         assert_eq!(snapshot(&old_dir), snap, "旧版のファイルが最近更新された");
@@ -1785,8 +1980,7 @@ mod tests {
 
         // 旧版のフォルダーに .part がある
         age(&old_dir.join("ggml.dll"));
-        put(&old_dir.join("speech.dll.part"), b"half");
-        age(&old_dir.join("speech.dll.part"));
+        put_aged(&old_dir.join("speech.dll.part"), b"half");
         age(&old_dir);
         let snap = snapshot(&old_dir);
         clean(&speech, &cur);
@@ -1803,7 +1997,7 @@ mod tests {
         age(&old_dir);
 
         // 旧配置の speech.dll が最近更新された (v2.1.0 が今書いた)。ほかの古い版は消える
-        put(&speech.join("speech.dll"), b"old");
+        put(&speech.join("speech.dll"), OLD_AGE);
         clean(&speech, &cur);
         assert!(speech.join("speech.dll").exists(), "最近更新された旧配置は残る");
         assert!(!old_dir.exists(), "ほかの古い版は消える");
@@ -1823,14 +2017,14 @@ mod tests {
         let locked = std::fs::OpenOptions::new().read(true).share_mode(1).open(speech.join("runtime-0.19.0/speech.dll")).unwrap();
         clean(&speech, &cur);
         assert!(runtime_verified(&cur, &TEST_DLLS));
-        assert_eq!(std::fs::read(speech.join("runtime-0.19.0/speech.dll")).unwrap(), b"old", "使用中のものは残る (フォルダーも)");
+        assert_eq!(std::fs::read(speech.join("runtime-0.19.0/speech.dll")).unwrap(), b"abc", "使用中のものは残る (フォルダーも)");
         assert!(!speech.join("runtime-0.19.0/ggml.dll").exists() && !speech.join("speech.dll").exists(), "消せるものは消える");
         assert_eq!(std::fs::read(data.join("voices/ref.wav")).unwrap(), b"RIFF ref voice");
         drop(locked);
         std::fs::remove_dir_all(&data).unwrap();
     }
 
-    /// `speech` 自体・データのフォルダー・旧版のフォルダー・旧配置・旧版の中がリンクのとき、リンクも先も触れない
+    /// `speech` 自体・データのフォルダー・さらに上・旧版のフォルダー・旧配置・旧版の中がリンクのとき、リンクも先も触れない
     #[cfg(windows)]
     #[test]
     fn never_follows_links() {
@@ -1857,6 +2051,26 @@ mod tests {
         assert!(cur.exists());
         std::fs::remove_dir_all(&real).unwrap();
 
+        // データのフォルダーのさらに上がジャンクション (<上のリンク>/<アプリ>/data/speech)。データも speech も本物のフォルダーに見える
+        let top = temp("links-top-real");
+        std::fs::remove_dir_all(top.join("speech")).unwrap();
+        let app_speech = top.join("app").join("data").join("speech");
+        std::fs::create_dir_all(&app_speech).unwrap();
+        put_old(&app_speech);
+        install_current(&app_speech);
+        let before = snapshot(&top);
+        let toplink = std::env::temp_dir().join(format!("vrct-tts-links-top-{}", std::process::id()));
+        let _ = std::fs::remove_dir(&toplink);
+        junction(&toplink, &top);
+        let via = toplink.join("app").join("data").join("speech");
+        clean(&via, &via.join("runtime-0.20.0"));
+        assert_eq!(snapshot(&top), before, "さらに上がジャンクション");
+        // 同じものを実パスで呼べば消える (上のリンクの確認だけが理由で見送ったこと)
+        clean(&app_speech, &app_speech.join("runtime-0.20.0"));
+        assert!(!app_speech.join("runtime-0.19.0").exists());
+        unlink(&toplink);
+        std::fs::remove_dir_all(&top).unwrap();
+
         // 旧版のフォルダー自体・旧配置の名前がジャンクション / 旧版の中のジャンクション
         let data = temp("links-inner");
         let target = temp("links-inner-target");
@@ -1866,21 +2080,19 @@ mod tests {
         let cur = install_current(&speech);
         junction(&speech.join("runtime-0.19.0"), &target);
         junction(&speech.join("speech.dll"), &target);
-        put(&speech.join("speech.dll.sha256"), b"old");
-        age(&speech.join("speech.dll.sha256"));
+        put_aged(&speech.join("speech.dll.sha256"), ABC_SHA.as_bytes());
         junction(&speech.join("runtime-0.18.0"), &target);
         clean(&speech, &cur);
         assert!(target.join("keep.txt").exists() && target.join("speech.dll").exists(), "リンクの先は残る");
         assert!(speech.join("runtime-0.19.0").join("keep.txt").exists(), "リンクそのものも触れずに残す");
         assert!(speech.join("speech.dll").join("keep.txt").exists());
-        assert!(!speech.join("speech.dll.sha256").exists(), "ふつうのファイルは消える");
+        assert!(!speech.join("speech.dll.sha256").exists(), "中身が既知のふつうのファイルは消える");
         unlink(&speech.join("runtime-0.19.0"));
         unlink(&speech.join("speech.dll"));
         // 旧版の中のジャンクション (知らないエントリー): 旧版ごと触れない
         std::fs::create_dir_all(speech.join("runtime-0.19.0")).unwrap();
-        put(&speech.join("runtime-0.19.0/speech.dll"), b"old");
+        put_aged(&speech.join("runtime-0.19.0/speech.dll"), OLD_AGE);
         junction(&speech.join("runtime-0.19.0").join("inner"), &target);
-        age(&speech.join("runtime-0.19.0/speech.dll"));
         age(&speech.join("runtime-0.19.0"));
         clean(&speech, &cur);
         assert!(speech.join("runtime-0.19.0/speech.dll").exists() && target.join("keep.txt").exists());
@@ -1890,18 +2102,16 @@ mod tests {
         std::fs::remove_dir_all(&target).unwrap();
     }
 
-    /// 旧配置は列挙した実際の名前で比べる (大文字小文字違いは別のもの)。ファイルへのシンボリックリンクは触れない
-    /// (作るのに権限が要る環境では、その部分だけ飛ばす)
+    /// 旧配置は列挙した実際の名前で比べる (大文字小文字違いは別のもの。中身が配布物と同じでも消さない)。
+    /// ファイルへのシンボリックリンクは触れない (作るのに権限が要る環境では、その部分だけ飛ばす)
     #[cfg(windows)]
     #[test]
     fn legacy_names_are_exact_and_plain() {
         let data = temp("legacy");
         let speech = data.join("speech");
         let cur = install_current(&speech);
-        put(&speech.join("SPEECH.DLL"), b"user file");
-        age(&speech.join("SPEECH.DLL"));
-        put(&speech.join("Speech.Dll.SHA256"), b"user file");
-        age(&speech.join("Speech.Dll.SHA256"));
+        put_aged(&speech.join("SPEECH.DLL"), OLD_AGE);
+        put_aged(&speech.join("Speech.Dll.SHA256"), ABC_SHA.as_bytes());
         let before = snapshot(&data);
         clean(&speech, &cur);
         assert_eq!(snapshot(&data), before, "名前の大文字小文字が違うものは消さない");
@@ -1910,11 +2120,11 @@ mod tests {
         let data = temp("legacy-symlink");
         let speech = data.join("speech");
         let cur = install_current(&speech);
-        put(&data.join("real.dll"), b"keep");
+        put_aged(&data.join("real.dll"), OLD_AGE);
         if std::os::windows::fs::symlink_file(data.join("real.dll"), speech.join("speech.dll")).is_ok() {
             clean(&speech, &cur);
             assert!(speech.join("speech.dll").symlink_metadata().is_ok(), "ファイルのシンボリックリンクは残る");
-            assert_eq!(std::fs::read(data.join("real.dll")).unwrap(), b"keep");
+            assert_eq!(std::fs::read(data.join("real.dll")).unwrap(), b"abc");
         } else {
             eprintln!("symlink_file needs a privilege here; skipped that part");
         }

@@ -453,15 +453,15 @@ async fn download_speech_model(app: AppHandle, model: speech::Model) -> Result<(
     st.speech.set_downloading(model, true);
     let r = speech::download(&app, model).await.map_err(AppError::from);
     st.speech.set_downloading(model, false);
-    st.speech.downloading.store(false, Ordering::SeqCst);
     let ok = r.is_ok();
-    blocking(app.clone(), move |st| {
-        st.speech.refresh();
-        // 古い版の掃除は、ダウンロードが最後まで成功し、新しい版が読み込めたときだけ (最後に)
-        st.speech.clean_old_runtimes(ok);
+    // 導入状態の調べ直しと古い版の掃除が済むまで、次のダウンロード (取り消しの旗のリセット) を始めさせない
+    let done = blocking(app.clone(), move |st| {
+        st.speech.finish_download(model, ok);
         Ok(())
     })
-    .await?;
+    .await;
+    st.speech.downloading.store(false, Ordering::SeqCst);
+    done?;
     r
 }
 
