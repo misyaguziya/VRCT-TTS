@@ -47,8 +47,8 @@
 .hint {
     flex: 0 0 100%;
     order: 1;
-    margin: 0;
-    padding-bottom: 0.8rem;
+    margin: -0.4rem 0 0; /* 上の接続状態の行の下余白 (0.8rem) を半分食って、行の間を詰める */
+    padding-bottom: 0.6rem;
     font-size: 1.2rem;
     line-height: 1.5;
     color: var(--warning_color);
