@@ -45,8 +45,7 @@ input::placeholder {
 }
 
 /* reset.css は appearance: none にするので、ネイティブのまま使う部品だけ戻す */
-/* 単位 B まで: チェックボックスは従来どおりネイティブ (B で controls.module.css が自作に替える時に外す) */
-input[type="checkbox"], select, input[type="range"] {
+select, input[type="range"] {
     appearance: auto;
 }
 
