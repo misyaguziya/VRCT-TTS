@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useAtomValue } from "jotai";
 import {
@@ -114,10 +114,10 @@ const UpdateBanner = () => {
 const ScrollHint = ({ className, scrollClassName, children }) => {
     const ref = useRef(null);
     const [more, setMore] = useState("");
-    useEffect(() => {
+    useLayoutEffect(() => { // 最初の描画から印が出るように (useEffect だと 1 フレーム遅れる)
         const el = ref.current;
         const update = () => {
-            const below = el.scrollHeight - el.scrollTop - el.clientHeight > 2;
+            const below = el.scrollHeight - el.scrollTop - el.clientHeight > 12; // 数 px の切れ (余白ぶん) では印を出さない: 印が最後の行の文字に重なって汚い
             const above = el.scrollTop > 2;
             setMore(below && above ? "both" : below ? "below" : above ? "above" : "");
         };
@@ -172,7 +172,7 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
                         </span>
                     </span>
                 </h2>
-                <button type="button" className={s.open_btn} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                <button type="button" className={s.open_btn} aria-label={`${T.settings} ${name}`} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
                         onClick={onToggle} title={expanded ? undefined : T.route_expand_hint}>
                     <span>{T.settings}</span>
                     <Icon name="chevron" className={expanded ? s.chevron_open : s.chevron} />

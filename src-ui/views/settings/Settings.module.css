@@ -64,6 +64,10 @@
     text-align: left;
     overflow: hidden;
 
+    /* 項目は親 (.sidebar_inner, overflow: hidden) と同じ幅。輪を外に描くと左右が切れるので内側に描く (.back も composes で同じ) */
+    &:focus-visible {
+        outline-offset: -0.2rem;
+    }
     &:hover {
         background: var(--dark_800_color);
     }

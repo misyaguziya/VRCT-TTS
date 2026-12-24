@@ -73,6 +73,7 @@
     flex-direction: column;
     gap: 0.1rem;
     padding: 0.4rem 1.6rem; /* フォーカスリングが切れないように */
+    scroll-padding-block: 3.2rem; /* Tab / Shift+Tab で焦点が移るとき、端の印 (.more_top / .more_bottom) の下に隠れない位置までスクロールする */
     overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
