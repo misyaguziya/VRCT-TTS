@@ -14,7 +14,7 @@ import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
 import { OutputsForm } from "../common/OutputsForm.jsx";
 import { LocalTts, MultilingualTts, RefVoices, TtsLanguages } from "./LocalTts.jsx";
-import { DebouncedRange, ErrorBox, Row, StandaloneLanguageSelect, VoiceHint, VoiceSelect, controls as c, hasLocalTts } from "../common/controls.jsx";
+import { DebouncedRange, ErrorBox, Row, StandaloneLanguageSelect, VoiceSelect, controls as c, hasLocalTts, useVoiceHint } from "../common/controls.jsx";
 import s from "./Settings.module.css";
 
 const SECTIONS = {
@@ -75,48 +75,56 @@ const Voices = () => {
     const call = useCall();
     return (
         <>
-            <div className={c.box}>
-                <div className={c.head}>
-                    <span className={c.box_title}>{T.engine_status}</span>
-                    <div className={c.actions}>
-                        <EngineChip engine={engine} />
+            <section className={c.group} aria-label={T.engine_status}>
+                <h2 className={c.box_title}>{T.engine_status}</h2>
+                <div className={c.row}>
+                    <div className={c.card_label}><div><EngineChip engine={engine} /></div></div>
+                    <div className={c.control}>
                         <button type="button" className={c.ghost} disabled={engine.state === "downloading" || engine.state === "loading"}
                             onClick={() => call("reload_engine")}>{T.reload_engine}</button>
                     </div>
                 </div>
                 <ErrorBox message={engine.message} alert={false} />
-            </div>
-            <div className={c.box}>
-                <span className={c.box_title}>{T.route_voices}</span>
+            </section>
+            <section className={c.group} aria-label={T.route_voices}>
+                <h2 className={c.box_title}>{T.route_voices}</h2>
                 <StandaloneLanguageSelect />
-                {routes.map((r) => (
-                    <div key={r.id} className={s.route_voice}>
-                        <Row label={routeName(r, T)} wide>{(id) => <VoiceSelect id={id} route={r} models={models} onSave={save} />}</Row>
-                        <VoiceHint route={r} models={models} wide />
-                        {r.voice.engine === "speech" && IRODORI_MODELS[r.voice.model] && (
-                            <Row label={r.voice.model === "irodori-v5-mf" ? T.speaking_style : T.instructions} wide>{(id) => (
-                                <input id={id} className={c.input} defaultValue={r.voice.instructions ?? ""} maxLength={300}
-                                    key={`${r.id}:${r.voice.model}:${r.voice.voice}`}
-                                    placeholder={r.voice.model === "irodori-v5-mf" ? "明るく元気な話し方" : T.instructions_placeholder}
-                                    onBlur={(e) => e.target.value.trim() !== (r.voice.instructions ?? "")
-                                        && save({ ...r, voice: { ...r.voice, instructions: e.target.value.trim() || undefined } })} />
-                            )}</Row>
-                        )}
-                        <Row label={T.speed} wide>{(id) => (
-                            <DebouncedRange id={id} value={r.speed} min={0.5} max={2} step={0.05}
-                                format={(v) => `×${v.toFixed(2)}`} onCommit={(v) => save({ ...r, speed: v })} />
-                        )}</Row>
-                    </div>
-                ))}
+                {routes.map((r) => <RouteVoice key={r.id} route={r} models={models} save={save} />)}
                 {!hasLocalTts(state) && <p className={c.muted}>{T.speech_not_installed_hint}</p>}
-            </div>
+            </section>
             <TtsLanguages />
             <MultilingualTts />
             <LocalTts />
             {Object.keys(IRODORI_MODELS).some((id) => speechEngine(state, id).state !== "notInstalled") && <RefVoices />}
-            <span className={c.box_title}>{T.installed} / {T.available}</span>
-            <VoiceModels />
+            <section className={c.group} aria-label={`${T.installed} / ${T.available}`}>
+                <h2 className={c.box_title}>{T.installed} / {T.available}</h2>
+                <VoiceModels />
+            </section>
         </>
+    );
+};
+
+/** 1 ルートぶん: 声 (説明に「日本語: … / 他言語: …」)・Irodori の指定・速さ */
+const RouteVoice = ({ route: r, models, save }) => {
+    const T = useT();
+    const hint = useVoiceHint(r, models);
+    return (
+        <div className={c.route_group}>
+            <Row label={routeName(r, T)} desc={hint}>{(id) => <VoiceSelect id={id} route={r} models={models} onSave={save} />}</Row>
+            {r.voice.engine === "speech" && IRODORI_MODELS[r.voice.model] && (
+                <Row label={r.voice.model === "irodori-v5-mf" ? T.speaking_style : T.instructions}>{(id) => (
+                    <input id={id} className={c.input} defaultValue={r.voice.instructions ?? ""} maxLength={300}
+                        key={`${r.id}:${r.voice.model}:${r.voice.voice}`}
+                        placeholder={r.voice.model === "irodori-v5-mf" ? "明るく元気な話し方" : T.instructions_placeholder}
+                        onBlur={(e) => e.target.value.trim() !== (r.voice.instructions ?? "")
+                            && save({ ...r, voice: { ...r.voice, instructions: e.target.value.trim() || undefined } })} />
+                )}</Row>
+            )}
+            <Row label={T.speed}>{(id) => (
+                <DebouncedRange id={id} value={r.speed} min={0.5} max={2} step={0.05}
+                    format={(v) => `×${v.toFixed(2)}`} onCommit={(v) => save({ ...r, speed: v })} />
+            )}</Row>
+        </div>
     );
 };
 

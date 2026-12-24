@@ -148,7 +148,18 @@
 .route_voice {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+
+    /* 参照音声フォーム: 行の文字の位置 (余白 2rem) にチェックと登録ボタンを揃え、ファイル選択は文字の下の左端から始める */
+    & > label {
+        margin: 1.6rem 2rem 0;
+    }
+    & > :last-child {
+        padding: 1.6rem 2rem 0;
+    }
+    & div:has(> input[type="file"]) {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+    }
 }
 
 .credit {
@@ -236,12 +247,14 @@
     white-space: nowrap;
 }
 
+/* モデル 1 つ (Models の .row) */
 .speech_model {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
-    padding-top: 1.2rem;
-    border-top: 1px solid var(--dark_800_color);
+    gap: 0.6rem;
+    padding: 1rem 1.2rem; /* v2: 1 モデル 1 つの箱 (dark_875・角 .4rem・余白 1.2rem。レビュー §6.5) */
+    border-radius: 0.4rem;
+    background: var(--dark_900_color); /* v3: 箱 (dark_875) の中の入れ子なので一段暗く */
 }
 
 .progress {
@@ -251,7 +264,6 @@
 
     & progress {
         flex: 1;
-        accent-color: var(--primary_300_color);
     }
 }
 
@@ -263,17 +275,13 @@
 
 .summary {
     font-size: 1.2rem;
-    color: var(--dark_500_color);
-    cursor: pointer;
+    color: var(--dark_400_color);
     width: fit-content;
-
-    &:hover {
-        color: var(--dark_basic_text_color);
-    }
 }
 
+/* 対応言語の一覧 (表のまま。th scope="row" の意味づけを残す)。罫線は設定行と同じ dark_800 */
 .langs {
-    width: 100%;
+    width: calc(100% - 2 * var(--row_inset, 2rem)); /* .box 直下の余白 (左右 2rem) を引く */
     border-collapse: collapse;
     font-size: 1.2rem;
     line-height: 1.6;
@@ -281,7 +289,7 @@
     & th,
     & td {
         padding: 0.6rem 0.8rem 0.6rem 0;
-        border-top: 1px solid var(--dark_800_color);
+        border-top: 0.1rem solid var(--dark_800_color);
         text-align: left;
         vertical-align: top;
     }
@@ -294,11 +302,12 @@
     }
 
     & th {
-        font-weight: 600;
+        font-weight: 400;
+        font-size: 1.4rem;
     }
 
     & td:first-of-type {
-        color: var(--dark_500_color);
+        color: var(--dark_400_color);
     }
 }
 
