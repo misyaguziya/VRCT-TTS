@@ -14,7 +14,7 @@ use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use tauri::{AppHandle, Emitter};
 
-use crate::error::{Code, coded};
+use crate::error::{Code, Coded, coded};
 use crate::lock;
 use crate::tts::{Character, Style, VoiceModel};
 
@@ -230,6 +230,20 @@ struct Progress<'a> {
 /// 足りないもの (onnxruntime / 辞書 / README・TERMS / 指定 VVM) だけ DL する。
 /// 各ファイルは `.part` に書いて検証後に rename。失敗時は中途ファイルを消す。
 pub async fn download(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::Result<()> {
+    download_all(app, dir, vvms).await.map_err(network_code)
+}
+
+/// 通信の失敗 (接続できない・時間切れ・送信の失敗・受信の途中切断。本体の読み取りの失敗は reqwest 0.13.5 では `is_decode`) なら `Code::DownloadNetwork` を付ける。すでにコードがあるエラー (照合の失敗・中断)
+/// と、通信以外 (保存先に書けない・容量不足・HTTP の状態) はそのまま。元の英語の原文は message (`{e:#}` の全文) に残り、UI では title に出る
+fn network_code(e: anyhow::Error) -> anyhow::Error {
+    if e.chain().any(|c| c.downcast_ref::<Coded>().is_some()) {
+        return e;
+    }
+    let network = e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request() || r.is_body() || r.is_decode()));
+    if network { coded(Code::DownloadNetwork, format!("{e:#}")).into() } else { e }
+}
+
+async fn download_all(app: &AppHandle, dir: &Path, vvms: &[String]) -> anyhow::Result<()> {
     let wanted: Vec<&(&str, u64, &str)> = vvms
         .iter()
         .map(|v| VVMS.iter().find(|(n, ..)| n == v).with_context(|| format!("unknown vvm {v}")))
@@ -376,6 +390,7 @@ async fn fetch_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::AppError;
 
     #[test]
     fn parses_readme_talk_table() {
@@ -390,6 +405,44 @@ mod tests {
         assert_eq!(c[1].1[0].name, "冥鳴ひまり");
         assert!(verify(b"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").is_ok());
         assert!(verify(b"abd", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").is_err());
+    }
+
+    #[test]
+    fn network_failure_gets_download_network_code() {
+        // 127.0.0.1:1 は接続を拒否される (外には出ない。システムのプロキシも通さない)
+        let client = reqwest::Client::builder().no_proxy().https_only(true).build().unwrap();
+        let err = tauri::async_runtime::block_on(async { client.get("https://127.0.0.1:1/0.vvm").send().await }).unwrap_err();
+        let e = AppError::from(network_code(anyhow::Error::new(err).context("0.vvm")));
+        assert_eq!(e.code, Code::DownloadNetwork);
+        assert!(e.message.starts_with("0.vvm: "), "{}", e.message); // 元の英語の原文 (context つき) が message に残る
+        // 通信以外 (保存先に書けない・容量不足など) と、すでにコードがあるエラーは変えない
+        assert_eq!(AppError::from(network_code(anyhow::anyhow!("disk full"))).code, Code::Unknown);
+        assert_eq!(AppError::from(network_code(coded(Code::Checksum, "x").into())).code, Code::Checksum);
+    }
+
+    #[test]
+    fn mid_body_disconnect_gets_download_network_code() {
+        use std::io::{Read as _, Write as _};
+        // 127.0.0.1 の空きポートで、Content-Length を大きく宣言して本体の一部だけ送って閉じる (外のネットワークは使わない。https_only は付けず http で)
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf); // リクエストを読み捨てる
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\nabc").unwrap();
+            // sock を drop して接続を閉じる (本体は 3 バイトしか届かない)
+        });
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let err = tauri::async_runtime::block_on(async {
+            let mut resp = client.get(format!("http://127.0.0.1:{port}/0.vvm")).send().await?;
+            while resp.chunk().await?.is_some() {}
+            Ok::<(), reqwest::Error>(())
+        })
+        .unwrap_err();
+        server.join().unwrap();
+        let e = AppError::from(network_code(anyhow::Error::new(err).context("0.vvm")));
+        assert_eq!(e.code, Code::DownloadNetwork, "{}", e.message);
     }
 
     #[test]

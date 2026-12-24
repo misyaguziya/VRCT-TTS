@@ -29,34 +29,37 @@
 .text {
     display: flex;
     flex-direction: column;
+    gap: 0.2rem;
     min-width: 0;
 }
 
 .label {
-    font-size: 1.3rem;
-    font-weight: 700;
+    font-size: 1.4rem;
 }
 
 .sub {
-    font-size: 1.1rem;
-    color: var(--dark_500_color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 1.2rem;
+    color: var(--dark_400_color);
+    overflow-wrap: anywhere; /* v2: 省略せず折り返す (メインのヘッダで丸薬と 1 行に収めるため) */
 }
 
+/* メインのヘッダ (flex-wrap) の中で、チップと設定ボタンの下に全幅の 1 行 (狭い列で 3〜4 行に折り返してヘッダが高くなるのを避ける) */
 .hint {
-    font-size: 1.1rem;
+    flex: 0 0 100%;
+    order: 1;
+    margin: -0.4rem 0 0; /* 上の接続状態の行の下余白 (0.8rem) を半分食って、行の間を詰める */
+    padding-bottom: 0.6rem;
+    font-size: 1.2rem;
     line-height: 1.5;
-    color: #f0c890;
+    color: var(--warning_color);
 }
 
 .link {
-    color: var(--primary_300_color);
+    color: var(--primary_200_color);
     text-decoration: underline;
     white-space: nowrap;
 
     &:hover {
-        color: var(--primary_100_color);
+        color: var(--dark_basic_text_color);
     }
 }

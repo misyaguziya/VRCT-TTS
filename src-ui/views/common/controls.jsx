@@ -8,13 +8,21 @@ import c from "./controls.module.css";
 
 export { c as controls };
 
-/** ラベル + 入力の1行。children に id を渡すため render prop にする */
-export const Row = ({ label, children, wide }) => {
+/**
+ * ラベル + 入力の1行 (VRCT の SettingCard: 左にラベルと説明、右に入力)。children に id を渡すため render prop にする。
+ * variant: "compact" = メインの展開パネル用 (余白を詰める)、"inline" = 1行の入力 (ラベルは折り返さない)、
+ *          "stack" = ラベル (+ 説明) の下に入力を左端から置く (入力欄の左端がそろう。辞書のフォーム用)
+ */
+export const Row = ({ label, desc, variant, children }) => {
     const id = useId();
+    const cls = variant === "compact" ? c.row_compact : variant === "inline" ? c.row_inline : variant === "stack" ? c.row_stack : c.row;
     return (
-        <div className={c.row}>
-            <label htmlFor={id} className={wide ? c.label_wide : c.label}>{label}</label>
-            {children(id)}
+        <div className={cls}>
+            <div className={c.card_label}>
+                <label htmlFor={id} className={c.label}>{label}</label>
+                {desc && <p className={c.desc}>{desc}</p>}
+            </div>
+            <div className={c.control}>{children(id)}</div>
         </div>
     );
 };
@@ -33,7 +41,7 @@ export const Switch = ({ checked, onChange, label }) => (
         onChange={(e) => onChange(e.target.checked)} />
 );
 
-export const StandaloneLanguageSelect = () => {
+export const StandaloneLanguageSelect = ({ inline }) => {
     const T = useT();
     const call = useCall();
     const locale = useAtomValue(langAtom);
@@ -50,8 +58,9 @@ export const StandaloneLanguageSelect = () => {
         setSaving(false);
     };
     return (
-        <Row label={T.standalone_language} wide>{(id) => (
+        <Row label={T.standalone_language} variant={inline ? "inline" : undefined}>{(id) => (
             <select id={id} className={c.field} value={state.standaloneLanguage} disabled={saving}
+                title={names.of(SPEECH_LANGUAGES[state.standaloneLanguage][0])}
                 onChange={(e) => change(e.target.value)}>
                 {Object.entries(SPEECH_LANGUAGES).map(([name, [code]]) => (
                     <option key={name} value={name}>{names.of(code)}</option>
@@ -127,7 +136,8 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
     };
     return (
         <>
-            <select id={id} className={c.field} value={value} onChange={(e) => change(e.target.value)}>
+            <select id={id} className={c.field} value={value} title={options.find(([v]) => v === value)?.[1] ?? T.no_voice}
+                onChange={(e) => change(e.target.value)}>
                 {!known && <option value={value}>{T.no_voice}</option>}
                 {groups.map((g) => (
                     <optgroup key={g} label={g}>
@@ -145,8 +155,8 @@ export const VoiceSelect = ({ id, route, models, onSave }) => {
     );
 };
 
-/** 「日本語: <声> / 他言語: Qwen3-TTS・Supertonic 3 か Google」 */
-export const VoiceHint = ({ route, models, wide }) => {
+/** 「日本語: <声> / 他言語: Qwen3-TTS・Supertonic 3 か Google」(Row の desc に入れる)。 */
+export const useVoiceHint = (route, models) => {
     const T = useT();
     const state = useAtomValue(appStateAtom);
     const refVoices = useAtomValue(refVoicesAtom);
@@ -156,8 +166,7 @@ export const VoiceHint = ({ route, models, wide }) => {
     const usable = (m) => ["idle", "loading", "warming", "ready"].includes(speechEngine(state, m).state);
     const [qwen, st] = [usable("qwen3-0.6b"), usable("supertonic-3")];
     const other = qwen && st ? T.voice_hint_both : qwen ? T.voice_hint_qwen : st ? T.voice_hint_supertonic : "Google";
-    const text = v.engine === "google" ? T.voice_hint_google : name ? T.voice_hint(name, other) : "";
-    return text && <p className={wide ? c.hint_wide : c.hint}>{text}</p>;
+    return v.engine === "google" ? T.voice_hint_google : name ? T.voice_hint(name, other) : "";
 };
 
 /** 仮想デバイスを先頭に。`none` を渡すと「なし」(値 null) を先頭に置く */
@@ -165,8 +174,10 @@ export const DeviceSelect = ({ id, value, devices, onChange, none }) => {
     const T = useT();
     const sorted = [...devices].sort((a, b) => b.isVirtual - a.isVirtual);
     const known = value == null || value === "" || devices.some((d) => d.id === value);
+    const dev = sorted.find((d) => d.id === value);
+    const selectedName = dev ? `${dev.name}${dev.isVirtual ? ` · ${T.virtual_mic}` : ""}` : value ? value : none && value == null ? none : T.default_device;
     return (
-        <select id={id} className={c.field} value={value ?? "__none"}
+        <select id={id} className={c.field} value={value ?? "__none"} title={selectedName}
             onChange={(e) => onChange(e.target.value === "__none" ? null : e.target.value)}>
             {none && <option value="__none">{none}</option>}
             {!none && <option value="">{T.default_device}</option>}
@@ -202,6 +213,7 @@ export const DebouncedRange = ({ id, value, min, max, step, onCommit, format }) 
     return (
         <div className={c.range_control}>
             <input id={id} type="range" className={c.range} min={min} max={max} step={step} value={v}
+                style={{ "--fill": `${((v - min) / (max - min)) * 100}%` }}
                 onChange={(e) => change(Number(e.target.value))} />
             <span className={c.range_value}>{format(v)}</span>
         </div>

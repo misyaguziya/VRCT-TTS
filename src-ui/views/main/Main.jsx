@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useAtomValue } from "jotai";
 import {
@@ -6,11 +6,12 @@ import {
 } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
 import { Icon } from "../common/Icon.jsx";
+import { markArrival, useArrivalFocus } from "../common/arrivalFocus.js";
 import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
 import { hasMonitor } from "../common/OutputsForm.jsx";
 import {
-    DeviceSelect, ErrorBox, Row, Segmented, StandaloneLanguageSelect, Switch, VoiceHint, VoiceSelect, controls as c, setOutput, useVoiceLabel,
+    DeviceSelect, ErrorBox, Row, Segmented, StandaloneLanguageSelect, Switch, VoiceSelect, controls as c, setOutput, useVoiceHint, useVoiceLabel,
 } from "../common/controls.jsx";
 import s from "./Main.module.css";
 
@@ -21,7 +22,13 @@ const BUILTIN_ROUTES = ["voice_changer", "reader"];
 export const Main = () => {
     const T = useT();
     const state = useAtomValue(appStateAtom);
-    const openSettings = useOpenSettings();
+    const open = useOpenSettings();
+    const openSettings = (page) => {
+        markArrival("settings");
+        open(page);
+    };
+    const gear = useRef(null);
+    useArrivalFocus("main", () => gear.current); // 設定から戻ったら「設定」ボタンへ
     const error = useAtomValue(errorAtom);
     const devices = useDevices();
     // 展開して編集できるルートは同時に1つ (残りは1行のサマリ)
@@ -33,24 +40,24 @@ export const Main = () => {
                 <div className={s.header_right}>
                     <EngineChip engine={state.engine} short onClick={() => openSettings("voices")} />
                     <SpeechChip speech={state.speech} onClick={() => openSettings("voices")} />
-                    <button type="button" className={c.ghost} onClick={() => openSettings("connection")} aria-label={T.open_settings}>
-                        <Icon name="settings" />{T.settings}
+                    <button type="button" ref={gear} className={s.gear} onClick={() => openSettings("connection")} aria-label={T.open_settings}>
+                        <Icon name="settings" className={s.gear_icon} /><span className={s.gear_text}>{T.settings}</span>
                     </button>
                 </div>
             </header>
             <UpdateBanner />
-            <div className={s.routes}>
+            <ScrollHint className={s.routes_wrap} scrollClassName={s.routes}>
                 {state.routes.length === 0 && <p className={s.empty}>{T.routes_empty}</p>}
                 {state.routes.map((r) => (
                     <RouteCard key={r.id} route={r} devices={devices} expanded={expanded === r.id}
                         onToggle={() => setExpanded((id) => (id === r.id ? null : r.id))} />
                 ))}
                 <AddRoute routes={state.routes} />
-            </div>
+            </ScrollHint>
             <LogList log={state.log} routes={state.routes} />
             <footer className={s.footer}>
                 <ErrorBox message={error} />
-                <StandaloneLanguageSelect />
+                <StandaloneLanguageSelect inline />
                 <SpeakBar routes={state.routes} language={state.standaloneLanguage} />
                 <div className={s.credits}>{state.credits.join(" / ")}</div>
             </footer>
@@ -87,7 +94,7 @@ const UpdateBanner = () => {
     };
     const mb = (n) => Math.round(n / 1e6);
     return (
-        <section className={`${c.warning} ${s.update}`} aria-label={T.update_available(info.version)}>
+        <section className={`${c.notice} ${s.update}`} aria-label={T.update_available(info.version)}>
             <div className={c.head}>
                 <span>{installing ? T.update_installing : T.update_available(info.version)}</span>
                 {!installing && (
@@ -107,6 +114,41 @@ const UpdateBanner = () => {
     );
 };
 
+/**
+ * 縦にスクロールする領域。上下に続きがあるときだけ、その端にフェードと矢印の印を出す (最小窓でルートの一覧が途中で切れても、続きがあると分かるように)。
+ * 続きの有無は data-more で CSS へ渡す (見た目だけ。スクロールはブラウザ標準: ホイール・矢印キー・Tab で行の中の部品へ移ると自動で見える位置へ)。
+ */
+const ScrollHint = ({ className, scrollClassName, children }) => {
+    const ref = useRef(null);
+    const [more, setMore] = useState("");
+    useLayoutEffect(() => { // 最初の描画から印が出るように (useEffect だと 1 フレーム遅れる)
+        const el = ref.current;
+        const update = () => {
+            const below = el.scrollHeight - el.scrollTop - el.clientHeight > 12; // 数 px の切れ (余白ぶん) では印を出さない: 印が最後の行の文字に重なって汚い
+            const above = el.scrollTop > 2;
+            setMore(below && above ? "both" : below ? "below" : above ? "above" : "");
+        };
+        update();
+        el.addEventListener("scroll", update, { passive: true });
+        const ro = new ResizeObserver(update);
+        ro.observe(el);
+        const mo = new MutationObserver(update);
+        mo.observe(el, { childList: true, subtree: true });
+        return () => {
+            el.removeEventListener("scroll", update);
+            ro.disconnect();
+            mo.disconnect();
+        };
+    }, []);
+    return (
+        <div className={className} data-more={more}>
+            <div ref={ref} className={scrollClassName}>{children}</div>
+            <span className={s.more_top} aria-hidden="true"><Icon name="chevron" className={`${s.more_icon} ${s.more_icon_up}`} /></span>
+            <span className={s.more_bottom} aria-hidden="true"><Icon name="chevron" className={s.more_icon} /></span>
+        </div>
+    );
+};
+
 const describe = (route, T) => T.route_desc(route.types.map((t) => T.msg_types[t] ?? t).join(T.msg_type_sep), route.types.join(", "));
 
 /** 既定は1行のサマリ (名前・種別・声・出力先・オン/オフ)。押すと展開して編集する */
@@ -118,26 +160,34 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
     const name = routeName(route, T);
     const voice = useVoiceLabel(route, models);
     const panelId = useId();
+    const hint = useVoiceHint(route, models);
     const main = route.outputs[0];
     const output = main ? devices.find((d) => d.id === main)?.name ?? main : T.route_output_default;
     return (
-        <section className={route.enabled ? s.card_on : s.card} aria-label={name}>
+        <section className={`${s.card} ${route.enabled ? s.on : s.off}`} aria-label={name}>
             <div className={s.summary_row}>
                 <h2 className={s.summary_heading}>
-                    <button type="button" className={s.summary} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
-                        onClick={onToggle} title={expanded ? undefined : T.route_expand_hint}>
+                    {/* 名前の部分を押しても「設定」ボタンと同じに開く (マウス用)。キーボード・読み上げは「設定」ボタンが受けるので、ここは button にしない (Tab 停止と二重の読み上げを増やさない) */}
+                    <span className={s.summary} onClick={onToggle}>
                         <Icon name={route.id === "voice_changer" ? "microphone" : "speaker"} className={s.route_icon} />
                         <span className={s.summary_main}>
                             <span className={s.summary_title}>
-                                <span className={s.route_name}>{name}</span>
+                                <span className={s.route_name} title={name}>{name}</span>
                                 {route.types.map((t) => <span key={t} className={`${s.chip} ${s[`chip_${t}`]}`}>{T.log_chip[t]}</span>)}
                             </span>
-                            <span className={s.summary_sub}>{voice} → {output}</span>
+                            <span className={s.summary_sub} title={`${voice} → ${output}`}>{voice} → {output}</span>
                         </span>
-                        <Icon name="chevron" className={expanded ? s.chevron_open : s.chevron} />
-                    </button>
+                    </span>
                 </h2>
-                <Switch checked={route.enabled} label={name} onChange={(enabled) => save({ ...route, enabled })} />
+                <button type="button" className={s.open_btn} aria-label={`${T.settings} ${name}`} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                        onClick={onToggle} title={expanded ? undefined : T.route_expand_hint}>
+                    <span>{T.settings}</span>
+                    <Icon name="chevron" className={expanded ? s.chevron_open : s.chevron} />
+                </button>
+                <label className={s.switch_zone}>
+                    <Switch checked={route.enabled} label={name} onChange={(enabled) => save({ ...route, enabled })} />
+                    <span className={s.state} aria-hidden="true">{route.enabled ? T.route_on : T.route_off}</span>
+                </label>
             </div>
             {expanded && (
                 <div id={panelId} className={s.panel}>
@@ -149,18 +199,19 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
                             </button>
                         )}
                     </div>
-                    <Row label={T.voice}>{(id) => <VoiceSelect id={id} route={route} models={models} onSave={save} />}</Row>
-                    <VoiceHint route={route} models={models} />
-                    <div className={c.row}>
-                        <span className={c.label}>{T.text_kind}</span>
-                        <Segmented label={T.text_kind} value={route.text} onChange={(text) => save({ ...route, text })}
-                            options={[["source", T.text_source], ["translation", T.text_translation]]} />
+                    <Row label={T.voice} desc={hint} variant="compact">{(id) => <VoiceSelect id={id} route={route} models={models} onSave={save} />}</Row>
+                    <div className={c.row_compact}>
+                        <div className={c.card_label}><span className={c.label}>{T.text_kind}</span></div>
+                        <div className={c.control}>
+                            <Segmented label={T.text_kind} value={route.text} onChange={(text) => save({ ...route, text })}
+                                options={[["source", T.text_source], ["translation", T.text_translation]]} />
+                        </div>
                     </div>
-                    <Row label={T.output}>{(id) => (
+                    <Row label={T.output} variant="compact">{(id) => (
                         <DeviceSelect id={id} value={route.outputs[0] ?? ""} devices={devices} onChange={(v) => save(setOutput(route, 0, v))} />
                     )}</Row>
                     {hasMonitor(route) && (
-                        <Row label={T.monitor}>{(id) => (
+                        <Row label={T.monitor} variant="compact">{(id) => (
                             <DeviceSelect id={id} value={route.outputs[1] ?? null} devices={devices} none={T.monitor_none}
                                 onChange={(v) => save(setOutput(route, 1, v))} />
                         )}</Row>
@@ -178,12 +229,21 @@ const AddRoute = ({ routes }) => {
     const [open, setOpen] = useState(false);
     const [name, setName] = useState("");
     const [types, setTypes] = useState(["CHAT"]);
+    const opener = useRef(null);
+    const closed = useRef(false);
+    useEffect(() => { // 閉じたら、開いたボタンへ焦点を戻す (フォームごと消えて body に落ちないように)
+        if (!open && closed.current) {
+            closed.current = false;
+            opener.current?.focus();
+        }
+    }, [open]);
     if (!open) {
-        return <button type="button" className={s.add_route} onClick={() => setOpen(true)}><Icon name="add" />{T.add_route}</button>;
+        return <button type="button" ref={opener} className={s.add_route} onClick={() => setOpen(true)}><Icon name="add" />{T.add_route}</button>;
     }
     const toggle = (t) => setTypes((prev) => MSG_TYPES.filter((x) => (x === t ? !prev.includes(t) : prev.includes(x))));
     const base = routes.find((r) => r.id === "reader") ?? routes[0];
     const close = () => {
+        closed.current = true;
         setOpen(false);
         setName("");
         setTypes(["CHAT"]);
@@ -204,19 +264,22 @@ const AddRoute = ({ routes }) => {
         close();
     };
     return (
-        <form className={s.card_form} onSubmit={create} aria-label={T.add_route}>
-            <Row label={T.route_name}>{(id) => (
+        <form className={s.card_form} onSubmit={create} aria-label={T.add_route}
+              onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229 && close()}>
+            <Row label={T.route_name} variant="compact">{(id) => (
                 <input id={id} className={c.input} value={name} placeholder={T.new_route} autoFocus
                     onChange={(e) => setName(e.target.value)} />
             )}</Row>
-            <div className={`${c.row} ${s.wrap}`} role="group" aria-label={T.route_types}>
-                <span className={c.label}>{T.route_types}</span>
-                {MSG_TYPES.map((t) => (
-                    <label key={t} className={c.check}>
-                        <input type="checkbox" checked={types.includes(t)} onChange={() => toggle(t)} />
-                        {T.msg_types[t]}
-                    </label>
-                ))}
+            <div className={c.row_compact} role="group" aria-label={T.route_types}>
+                <div className={c.card_label}><span className={c.label}>{T.route_types}</span></div>
+                <div className={`${c.control} ${s.checks}`}>
+                    {MSG_TYPES.map((t) => (
+                        <label key={t} className={c.check}>
+                            <input type="checkbox" checked={types.includes(t)} onChange={() => toggle(t)} />
+                            {T.msg_types[t]}
+                        </label>
+                    ))}
+                </div>
             </div>
             <div className={c.actions}>
                 <button type="button" className={c.ghost} onClick={close}>{T.cancel}</button>

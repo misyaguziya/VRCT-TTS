@@ -53,7 +53,7 @@ export const TtsLanguages = () => {
         ["Google", T.langs_google],
     ];
     return (
-        <section className={c.box} aria-label={T.langs_title}>
+        <section className={c.group} aria-label={T.langs_title}>
             <h2 className={c.box_title}>{T.langs_title}</h2>
             <p className={c.muted}>{T.langs_desc}</p>
             <table className={s.langs}>
@@ -90,7 +90,7 @@ export const MultilingualTts = () => {
     const speech = useAtomValue(appStateAtom).speech;
     const [error, run] = useRun();
     return (
-        <section className={c.box} aria-label={T.st_title}>
+        <section className={c.group} aria-label={T.st_title}>
             <h2 className={c.box_title}>{T.st_title}</h2>
             <ErrorBox message={error} />
             <SpeechModel model={SUPERTONIC} engine={speechEngine({ speech }, SUPERTONIC.id)} runtimeInstalled run={run} />
@@ -104,7 +104,7 @@ export const LocalTts = () => {
     const [error, run] = useRun();
     const unavailable = speech.engines.find((e) => e.state === "unavailable");
     return (
-        <section className={c.box} aria-label={T.speech_title}>
+        <section className={c.group} aria-label={T.speech_title}>
             <div className={c.head}>
                 <h2 className={c.box_title}>{T.speech_title}</h2>
                 <button type="button" className={c.ghost} onClick={() => run("reload_speech")}>{T.reload_engine}</button>
@@ -218,7 +218,7 @@ export const RefVoices = () => {
         }
     };
     return (
-        <section className={c.box} aria-label={T.ref_title}>
+        <section className={c.group} aria-label={T.ref_title}>
             <h2 className={c.box_title}>{T.ref_title}</h2>
             <p className={c.muted}>{T.ref_desc}</p>
             <p className={c.warning}>{T.irodori_ethics}</p>
@@ -236,10 +236,10 @@ export const RefVoices = () => {
                 ))}
             </ul>
             <form className={s.route_voice} onSubmit={submit}>
-                <Row label={T.ref_name} wide>{(id) => (
+                <Row label={T.ref_name}>{(id) => (
                     <input id={id} className={c.input} value={name} maxLength={40} required onChange={(e) => setName(e.target.value)} />
                 )}</Row>
-                <Row label={T.ref_file} wide>{(id) => (
+                <Row label={T.ref_file}>{(id) => (
                     <input id={id} type="file" accept=".wav,audio/wav,audio/x-wav" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
                 )}</Row>
                 <label className={c.check}>

@@ -1,8 +1,11 @@
+/* 状態の小さな札: VRCT の Models の .license / .in_use (1.2rem・枠 .1rem currentColor・角 .3rem) */
+/* v3: 設定画面の状態もメインのヘッダと同じ丸薬 (地 + 文字。押せない表示なので hover の枠は無し) */
 .chip {
-    font-size: 1.1rem;
-    font-weight: 700;
-    padding: 0.4rem 0.8rem;
+    display: inline-block;
+    padding: 0.3rem 0.9rem;
     border-radius: 999px;
+    font-size: 1.2rem;
+    font-weight: 500;
     white-space: nowrap;
     background: var(--dark_850_color);
     color: var(--dark_400_color);
@@ -10,28 +13,55 @@
 
 .ready {
     background: var(--primary_900_color);
-    color: var(--primary_100_color);
+    color: var(--primary_200_color);
 }
 
 .downloading,
 .loading,
 .warming {
-    background: #3a2e1f;
-    color: #f0c890;
+    background: color-mix(in srgb, var(--warning_color) 16%, var(--dark_900_color));
+    color: color-mix(in srgb, var(--warning_color) 75%, var(--dark_basic_text_color));
 }
 
 .error,
 .unavailable {
-    background: #3a1f20;
-    color: #f0a0a2;
+    background: color-mix(in srgb, var(--error_bc_color) 24%, var(--dark_900_color));
+    color: var(--dark_basic_text_color);
 }
 
-/* メインのヘッダ: 押すと設定の「声とエンジン」へ */
-.button {
-    border: 1px solid transparent;
+/* メインのヘッダ (v2): 今の画面と同じ丸薬に戻す。押せないように見える 2 行の文字より、状態が一目で分かる (レビュー §2.3・§7-9)。
+   色は直書き (#3a2e1f など) をやめ、変数から。押すと設定の「声とエンジン」へ (hover で枠が出る) */
+.pill {
     min-height: 2.4rem;
+    padding: 0.4rem 0.9rem;
+    border: 0.1rem solid transparent;
+    border-radius: 999px;
+    font-size: 1.2rem;
+    font-weight: 500;
+    white-space: nowrap;
+    background: var(--dark_850_color);
+    color: var(--dark_400_color);
 
     &:hover {
         border-color: currentColor;
     }
+}
+
+.pill_ready {
+    background: var(--primary_900_color);
+    color: var(--primary_200_color);
+}
+
+.pill_downloading,
+.pill_loading,
+.pill_warming {
+    background: color-mix(in srgb, var(--warning_color) 16%, var(--dark_900_color));
+    color: color-mix(in srgb, var(--warning_color) 75%, var(--dark_basic_text_color)); /* 5.2:1 (warning_color そのままだと 4.1:1) */
+}
+
+/* 赤は文字に使わず (2.57:1)、地を赤み側にして文字は既定色 */
+.pill_error,
+.pill_unavailable {
+    background: color-mix(in srgb, var(--error_bc_color) 24%, var(--dark_900_color));
+    color: var(--dark_basic_text_color);
 }

@@ -39,6 +39,8 @@ pub enum Code {
     DownloadRunning,
     Cancelled,
     Checksum,
+    /// 声モデル (VVM) などの DL で、接続できない・時間切れ・受信が途中で切れた (保存先に書けない・容量不足・照合の失敗には付けない)
+    DownloadNetwork,
     // 参照声の WAV
     WavInvalid,
     WavEncoding,

@@ -1,9 +1,209 @@
-/* 余白は 8px (0.8rem) グリッド。細かい所だけ 4px (0.4rem) */
+/*
+ * 入力部品と容器。値は VRCT の実物から:
+ *   カード行      setting_box/_components/SettingCard.module.scss + label_component (padding 2rem・下線 .1rem dark_800・ラベル 1.6rem / 説明 1.2rem dark_500)
+ *   見出し        section_label_component (2rem + dark_400→600→800 の線)
+ *   ドロップダウン _atoms/_dropdown_menu (bg dark_950・radius .4rem)、入力欄 _atoms/_entry (bg dark_875・border dark_750)
+ *   ボタン        _atoms/_save_button (primary_600) と _download_button (dark_800)
+ *   スイッチ      common_css/mixins.scss toggle_control_styles、ラジオ radio_button、スライダー slider
+ * 角丸は .4rem、太字は選択中だけ、文字は 1.2 / 1.4 / 1.6rem。
+ */
+.icon {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    font-size: 1.6rem;
+    pointer-events: none;
+}
+
+/* ---- カード行 (SettingCard) ---- */
 .row {
     display: flex;
     align-items: center;
     flex-wrap: wrap; /* 狭いウィンドウでは入力欄をラベルの下へ */
+    gap: 1rem 1.6rem;
+    padding: var(--row_pad, 2rem); /* 初回セットアップは小さい窓でも収まるよう詰める (Setup.module.css) */
+    border-bottom: 0.1rem solid var(--dark_800_color);
+}
+
+.row_compact {
+    composes: row;
+    padding: 1rem 0;
+    border-bottom: none;
+}
+
+.row_inline {
+    composes: row;
+    padding: 0;
+    border-bottom: none;
+    gap: 0.8rem 1.2rem;
+}
+
+/* 入力をラベル (+ 説明) の下に左端から置く行 (辞書のフォーム)。ラベルが何文字でも入力欄の左端が同じ位置にそろい、スライダーも入力欄と同じ幅になる。
+   .row の列の flex 指定 (横並び用) を、縦並びでは効かないよう打ち消す */
+.row_stack {
+    composes: row;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.6rem;
+}
+
+.row_stack .card_label,
+.row_stack .card_label:has(.desc),
+.row_stack .control,
+.row_stack .card_label:has(.desc) + .control,
+.row_stack .control:has(> .input) {
+    flex: none;
+    min-width: 0;
+}
+
+.row_stack .control,
+.row_stack .control:has(> .input) {
+    justify-content: flex-start;
+    max-width: 36rem;
+    margin-left: 0;
+}
+
+.row_stack .range_control {
+    max-width: none;
+    flex: 1 1 auto;
+}
+
+.card_label {
+    flex: 0 1 auto; /* v2: 説明なしの行はラベルを中身の幅 (最小 6rem) にして入力欄に幅を回す。token の placeholder が全文入る */
+    min-width: 6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.row_compact .card_label {
+    flex-basis: 14rem;
+}
+
+.row_inline .card_label {
+    flex: 0 0 auto; /* 見出しは折り返さない (入力欄のほうを次の行へ) */
+}
+
+.label {
+    font-size: 1.4rem; /* v2: VRCT の 1.6rem は値 (1.4rem) より大きくなるので 1.4rem (レビュー §7-2) */
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.row_compact .label,
+.row_inline .label {
+    font-size: 1.4rem;
+}
+
+.row_inline .label {
+    color: var(--dark_400_color);
+    font-size: 1.2rem;
+}
+
+.desc {
+    font-size: 1.2rem;
+    line-height: 1.5;
+    color: var(--dark_400_color);
+    overflow-wrap: anywhere;
+    text-wrap: pretty; /* 行末に 1 文字だけ残さない */
+}
+
+.control {
+    flex: 1.2 1 22rem;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
     gap: 0.8rem;
+}
+
+.row_compact .control {
+    flex-basis: 18rem;
+}
+
+/* v2: 入力欄の行は入力側を 36rem までにして、ラベルから離れすぎないように */
+.control:has(> .input) {
+    max-width: 36rem;
+    margin-left: auto;
+}
+
+.row_inline .control {
+    flex: 1 1 14rem;
+}
+
+/* ---- 見出し (SectionLabelComponent) と容器 ---- */
+.box {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+/* v3: まとまりごとの箱 (dark_875・角 .4rem)。行・説明の左右余白は 1.2rem。節見出しは箱の中の 1.6rem + 線 */
+.group {
+    composes: box;
+    --row_pad: 0.6rem 1.2rem;
+    --row_inset: 1.2rem;
+    margin-top: 0.8rem;
+    padding: 0 0 0.8rem;
+    border-radius: 0.4rem;
+    background: var(--dark_875_color);
+
+    & h2.box_title {
+        margin: 0;
+        padding: 1rem 1.2rem 0.2rem;
+        font-size: 1.6rem;
+        gap: 1.2rem;
+    }
+    & > .head:has(> h2) {
+        margin-top: 0;
+        padding: 1rem 0 0.2rem;
+        align-items: center;
+        & > h2 {
+            padding-top: 0;
+            padding-bottom: 0;
+        }
+    }
+    & .warning,
+    & .notice {
+        background: var(--dark_900_color); /* 箱 (dark_875) の中なので一段暗く */
+    }
+    & .row {
+        row-gap: 0.6rem;
+    }
+    /* 選択欄 (デバイス名など長い文字) はラベルの下に全幅で置いて、省略されないようにする */
+    & .control:has(> select.field) {
+        flex: 1 1 100%;
+    }
+    & select.field {
+        padding-left: 1rem;
+        padding-right: 3rem;
+    }
+    & .row:last-child {
+        border-bottom: none;
+    }
+    & .row {
+        border-bottom-color: var(--dark_825_color);
+    }
+    & > :not(.row, .row_inline, .row_compact, .head, .output_head, .section_label, h2, .actions) {
+        margin-top: 0.6rem;
+    }
+}
+
+/* 1 ルートぶんの声と速さ: 組の中に線を入れず、組と組の間にだけ線 */
+.route_group {
+    border-bottom: 0.1rem solid var(--dark_800_color);
+
+    & .row {
+        border-bottom: none;
+    }
+    & .row + .row {
+        padding-top: 0.4rem;
+    }
+    &:last-of-type {
+        border-bottom: none;
+    }
 }
 
 .head {
@@ -14,20 +214,49 @@
 }
 
 .box_title {
-    font-size: 1.4rem;
-    font-weight: 700;
+    font-size: 1.6rem;
+    font-weight: 400;
+}
+
+.section_label, h2.box_title {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 2rem;
+    min-width: 0;
+    margin-top: 2.4rem; /* v2: 節の前を広げて、行の間隔 (2rem) と差をつける。レビューの 3.2rem は画面が長くなりすぎる (+13%) ので 2.4rem */
+    font-size: 2rem;
+    overflow-wrap: anywhere;
+
+    &::after {
+        content: "";
+        flex: 1 0 2rem;
+        height: 0.1rem;
+        background: linear-gradient(90deg, var(--dark_400_color) 0%, var(--dark_600_color) 35%, var(--dark_800_color) 100%);
+    }
 }
 
 .output_head {
     composes: head;
     flex-wrap: wrap;
 
-    & h2 {
-        overflow-wrap: anywhere;
-    }
     & button {
         flex: none;
-        margin-left: auto;
+    }
+}
+
+/* 見出し + 右端のボタン: 見出しの線がボタンの手前まで伸びる */
+.head:has(> h2) {
+    margin-top: 2.4rem;
+    flex-wrap: wrap; /* v2: 見出しが入りきらないときは右端のボタンを次の行へ (見出しが 2 行に潰れない) */
+
+    & > h2 {
+        margin-top: 0;
+        min-width: min(100%, max-content);
+    }
+    & > button {
+        margin-right: var(--row_inset, 2rem);
+        flex: none;
     }
 }
 
@@ -39,31 +268,26 @@
     gap: 0.8rem;
 }
 
-.label {
-    font-size: 1.2rem;
-    color: var(--dark_500_color);
-    width: 6.4rem;
-    flex-shrink: 0;
+.box > .actions {
+    padding: 1.6rem var(--row_inset, 2rem) 0;
 }
 
-.label_wide {
-    composes: label;
-    width: 8.8rem;
-}
-
+/* ---- 選択欄 (DropdownMenu): ネイティブの select に VRCT の見た目 (VRCT-Server と同じやり方) ---- */
 .field {
     flex: 1 1 14rem;
     min-width: 0;
     background: var(--dark_950_color);
-    border: 1px solid var(--dark_850_color);
-    border-radius: 0.6rem;
-    padding: 0.8rem 1.2rem;
-    font-size: 1.3rem;
+    border-radius: 0.4rem;
+    padding: 0.8rem 1.4rem;
+    font-size: 1.4rem;
     color: var(--dark_basic_text_color);
     cursor: pointer;
 
+    &:hover:not(:disabled) {
+        background-color: var(--dark_925_color);
+    }
     &:disabled {
-        color: var(--dark_600_color);
+        color: var(--dark_550_color);
         cursor: default;
     }
     & optgroup {
@@ -71,56 +295,110 @@
         color: var(--dark_500_color);
     }
     & option {
-        background: var(--dark_900_color);
+        background: var(--dark_875_color);
         color: var(--dark_basic_text_color);
     }
 }
 
-.input {
-    composes: field;
-    cursor: text;
+select.field {
+    appearance: none;
+    padding-right: 3.6rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23c7c8cc'%3E%3Cpath d='M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 1rem center;
+    background-size: 2rem;
 }
 
+/* ---- 入力欄 (Entry) ---- */
+.input {
+    flex: 1 1 14rem;
+    min-width: 0;
+    background: var(--dark_950_color); /* v2: VRCT の Entry は dark_875 だが、dark_900 のページ上では 1.14:1 で入力欄が見えない。選択欄と同じ凹み (dark_950) (レビュー §7-1) */
+    border: 0.1rem solid var(--dark_750_color);
+    border-radius: 0.4rem;
+    padding: 0.7rem 0.8rem;
+    font-size: 1.4rem;
+    color: var(--dark_basic_text_color);
+    cursor: text;
+    user-select: text;
+
+    &:focus {
+        border-color: var(--primary_400_color);
+    }
+    &:disabled {
+        color: var(--dark_500_color);
+    }
+}
+
+/* ---- スライダー (Slider) ---- */
 .range_control {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: 1.4rem;
     flex: 1 1 14rem;
     min-width: 0;
+    max-width: 28rem;
 }
 
-.range {
+input.range {
+    appearance: none;
     flex: 1;
     min-width: 0;
-    accent-color: var(--primary_300_color);
+    height: 1.8rem;
+    background: transparent;
+    cursor: pointer;
+
+    &::-webkit-slider-runnable-track {
+        height: 0.4rem;
+        border-radius: 1rem;
+        background: linear-gradient(90deg, var(--primary_600_color) var(--fill, 0%), var(--dark_825_color) var(--fill, 0%));
+    }
+    &::-webkit-slider-thumb {
+        appearance: none;
+        width: 1.8rem;
+        height: 1.8rem;
+        margin-top: -0.7rem;
+        border-radius: 50%;
+        background: var(--primary_600_color);
+        transition: box-shadow 0.15s;
+    }
+    &:hover::-webkit-slider-thumb,
+    &:active::-webkit-slider-thumb {
+        box-shadow: 0 0 0 0.8rem var(--primary_600_color_44);
+    }
 }
 
 .range_value {
-    font-size: 1.2rem;
+    min-width: 4ch;
+    text-align: end;
+    font-size: 1.4rem;
     font-variant-numeric: tabular-nums;
-    flex: 0 0 4.8rem;
-    text-align: right;
+    white-space: nowrap;
 }
 
+/* ---- 2 択の切り替え: v2 は今の画面の分割ボタンに戻す (選択中が緑の面で、選択の有無が一番速く分かる。レビュー §7-4) ---- */
 .segmented {
     flex: 1 1 14rem;
     display: flex;
     background: var(--dark_950_color);
-    border: 1px solid var(--dark_850_color);
-    border-radius: 0.6rem;
+    border: 0.1rem solid var(--dark_850_color);
+    border-radius: 0.4rem;
     padding: 0.2rem;
 }
 
 .segment {
     flex: 1;
     text-align: center;
-    border-radius: 0.4rem;
-    padding: 0.8rem;
-    font-size: 1.2rem;
+    border-radius: 0.3rem;
+    padding: 0.5rem 0.8rem;
+    font-size: 1.4rem;
     color: var(--dark_basic_text_color);
 
     &:hover {
         background: var(--dark_875_color);
+    }
+    &:active {
+        background: var(--dark_925_color);
     }
 }
 
@@ -129,144 +407,163 @@
     background: var(--primary_300_color);
     color: var(--dark_1000_color);
     font-weight: 700;
-
-    &:hover {
-        background: var(--primary_250_color);
-    }
-}
-
-.icon {
-    display: inline-block;
-    flex: none;
-    width: 1em;
-    font: 1.6rem/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
-    text-align: center;
     pointer-events: none;
 }
 
+/* ---- ボタン (SaveButton / DownloadButton) ---- */
 .ghost, .primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
+    gap: 0.6rem;
+    padding: 0.8rem 1.2rem;
+    min-width: 5.4rem;
+    border-radius: 0.4rem;
+    font-size: 1.4rem;
+    white-space: nowrap;
 }
 
 .ghost {
-    border: 1px solid var(--dark_850_color);
+    background: var(--dark_800_color);
     color: var(--dark_basic_text_color);
-    border-radius: 0.6rem;
-    padding: 0 1.2rem;
-    min-height: 3.2rem;
-    font-size: 1.2rem;
-    white-space: nowrap;
 
     &:hover:not(:disabled) {
-        background: var(--dark_875_color);
+        background: var(--dark_750_color);
+    }
+    &:active:not(:disabled) {
+        background: var(--dark_850_color);
     }
     &:disabled {
-        color: var(--dark_700_color);
+        opacity: 0.45;
         cursor: default;
     }
 }
 
+/* 主ボタン (v2): 地 primary_700 + 文字 #fff (5.30:1)。地が背景 (dark_900) に 2.71:1 でなじむので、hover は暗くせず輪郭 (primary_400) を足して反応を示す。
+   無効は dark_800 地 + dark_600 文字・細字。画面ごとの主ボタンは 1 つ (接続=保存して接続、辞書=追加、セットアップ=次へ、メイン=話す) */
 .primary {
-    background: var(--primary_300_color);
-    color: var(--dark_1000_color);
-    border-radius: 0.8rem;
-    padding: 0 2rem;
-    height: 4rem;
-    font-weight: 700;
-    font-size: 1.3rem;
-    white-space: nowrap;
+    background: var(--primary_700_color);
+    color: #fff;
+    font-weight: 500;
 
     &:hover:not(:disabled) {
-        background: var(--primary_250_color);
+        box-shadow: 0 0 0 0.1rem var(--primary_400_color);
+    }
+    &:active:not(:disabled) {
+        background: var(--primary_800_color);
+        box-shadow: 0 0 0 0.1rem var(--primary_400_color);
     }
     &:disabled {
         background: var(--dark_800_color);
         color: var(--dark_600_color);
+        font-weight: 400;
         cursor: default;
     }
 }
 
 .secondary {
     composes: ghost;
-    border-radius: 0.8rem;
-    height: 4rem;
-    padding: 0 1.6rem;
-    font-size: 1.3rem;
 }
 
 .danger {
     composes: primary;
     background: var(--error_bc_color);
     color: #fff;
-    padding: 0 1.2rem;
 
-    &:hover:not(:disabled) {
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
         background: var(--error_bc_active_color);
+        box-shadow: none;
+    }
+    &:disabled {
+        background: var(--dark_800_color);
+        color: var(--dark_500_color);
     }
 }
 
 .link {
-    color: var(--primary_300_color);
-    white-space: nowrap;
+    color: var(--primary_200_color);
     font-size: inherit;
     text-decoration: underline;
+    text-align: start;
 
     &:hover {
-        color: var(--primary_100_color);
+        color: var(--dark_basic_text_color);
     }
 }
 
-.box {
-    background: var(--dark_900_color);
-    border-radius: 0.8rem;
-    padding: 1.6rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1.2rem;
-}
-
+/* ---- 注意・エラー (VRCT-Server の .banner: 地 dark_875 + 左に .3rem の色線) ---- */
 .muted {
     font-size: 1.2rem;
-    color: var(--dark_500_color);
+    color: var(--dark_400_color);
     line-height: 1.6;
 }
 
-.error {
-    font-size: 1.2rem;
-    color: #f0a0a2;
-    background: #3a1f20;
-    border-radius: 0.6rem;
-    padding: 0.8rem 1.2rem;
+.notice, .error, .warning {
+    font-size: 1.3rem;
     line-height: 1.5;
+    padding: 1rem 1.4rem;
+    border-radius: 0.4rem;
+    background: var(--dark_875_color);
+    border-left: 0.3rem solid var(--primary_400_color);
+    overflow-wrap: anywhere;
+}
+
+/* v2: エラーは塗りの箱に戻す (文字は赤にしない: 2.57:1)。問題が帯だけより速く見える (レビュー §6.1) */
+.error {
+    background: color-mix(in srgb, var(--error_bc_color) 18%, var(--dark_900_color));
+    border-left-color: var(--error_bc_color);
     user-select: text;
     white-space: pre-wrap;
     word-break: break-all;
 }
 
 .warning {
-    font-size: 1.2rem;
-    color: #f0c890;
-    background: #3a2e1f;
-    border-radius: 0.6rem;
-    padding: 0.8rem 1.2rem;
-    line-height: 1.5;
+    border-left-color: var(--warning_color);
 }
 
+/* 容器の直下に置かれた行以外のもの (説明・注意・一覧・フォーム) は、行の文字の位置 (余白 2rem) に揃える */
+.box > :not(.row, .row_inline, .row_compact, .head, .output_head, .section_label, h2, .actions) {
+    margin: 1.2rem var(--row_inset, 2rem) 0;
+}
+
+/* ---- チェックボックス (Checkbox): 角 .4rem・枠 .2rem dark_700 → 選択で primary_600 ---- */
 .check {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
-    font-size: 1.2rem;
+    gap: 1rem;
+    font-size: 1.4rem;
     cursor: pointer;
 
     & input {
-        width: 1.8rem;
-        height: 1.8rem;
-        accent-color: var(--primary_300_color);
+        appearance: none;
+        position: relative;
+        width: 2.8rem; /* VRCT の Checkbox 既定 (--checkbox-size: 2.8rem。VRCT のどの画面も上書きしていない) */
+        height: 2.8rem;
         flex-shrink: 0;
+        box-sizing: border-box;
+        border: 0.2rem solid var(--dark_700_color);
+        border-radius: 0.4rem;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+        cursor: pointer;
+    }
+    &:hover input:not(:disabled) {
+        border-color: var(--primary_600_color);
+    }
+    & input:checked {
+        background: var(--primary_600_color);
+        border-color: var(--primary_600_color);
+    }
+    & input:checked::after {
+        content: "";
+        position: absolute;
+        inset: 0.4rem; /* VRCT: padding = size / 7 */
+        background: var(--dark_basic_text_color);
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 21.035l-9-8.638 2.791-2.87 6.156 5.874 12.21-12.436 2.843 2.817z'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    & input:disabled {
+        border-color: var(--dark_800_color);
+        cursor: default;
     }
 }
 
@@ -278,56 +575,97 @@
     clip-path: inset(50%);
     white-space: nowrap;
 }
-/* Row の入力欄の下に添える補足 (ラベル幅ぶん字下げ) */
-.hint {
-    font-size: 1.1rem;
-    line-height: 1.5;
-    color: var(--dark_500_color);
-    margin-top: -0.4rem;
-    padding-left: 7.2rem;
-}
-.hint_wide {
-    composes: hint;
-    padding-left: 9.6rem;
-}
 
-/* トグルスイッチ: <input type="checkbox" role="switch"> を描き直す */
+/* ---- トグルスイッチ (toggle_control_styles): 設定は 4rem × 1.6rem、メインは 3.6rem × 1.4rem (MainFunctionSwitch の .toggle_control)。
+   寸法は --toggle_width / --toggle_height / --toggle_gutter で替える。押せる範囲は縦 2.4rem ---- */
 .switch[type="checkbox"] { /* app.css の input[type="checkbox"] { appearance: auto } より強く */
     appearance: none;
     position: relative;
-    width: 3.6rem;
-    height: 2rem;
+    width: var(--toggle_width, 4rem);
+    height: 2.4rem;
     flex-shrink: 0;
-    border-radius: 999px;
-    background: var(--dark_800_color);
     cursor: pointer;
-    transition: background-color 0.15s;
+    --toggle_bg_off: var(--dark_775_color);
+    --toggle_bg_on: var(--primary_400_color);
+    --toggle_inset: calc((2.4rem - var(--toggle_height, 1.6rem)) / 2);
 
     &::before {
         content: "";
         position: absolute;
-        top: 0.2rem;
-        left: 0.2rem;
-        width: 1.6rem;
-        height: 1.6rem;
+        inset: var(--toggle_inset) 0;
+        border-radius: calc(var(--toggle_height, 1.6rem) / 2);
+        background: var(--toggle_bg_off);
+    }
+    &::after {
+        content: "";
+        position: absolute;
+        top: calc(var(--toggle_inset) + var(--toggle_gutter, 0.1rem));
+        left: var(--toggle_gutter, 0.1rem);
+        width: calc(var(--toggle_height, 1.6rem) - var(--toggle_gutter, 0.1rem) * 2);
+        height: calc(var(--toggle_height, 1.6rem) - var(--toggle_gutter, 0.1rem) * 2);
         border-radius: 50%;
         background: var(--dark_400_color);
-        transition: transform 0.15s;
+        transition: left 0.15s ease-out;
     }
-    &:checked {
-        background: var(--primary_300_color);
+    &:hover {
+        --toggle_bg_off: var(--dark_725_color);
+        --toggle_bg_on: var(--primary_350_color);
+    }
+    &:active {
+        --toggle_bg_off: var(--dark_825_color);
+        --toggle_bg_on: var(--primary_700_color);
     }
     &:checked::before {
-        background: var(--dark_1000_color);
-        transform: translateX(1.6rem);
+        background: var(--toggle_bg_on);
     }
-    &:focus-visible {
-        outline-offset: 2px;
+    &:checked::after {
+        left: calc(var(--toggle_width, 4rem) - var(--toggle_height, 1.6rem) + var(--toggle_gutter, 0.1rem));
     }
     @media (prefers-reduced-motion: reduce) {
-        transition: none;
-        &::before {
+        &::after {
             transition: none;
         }
     }
+}
+
+/* 容器の外 (ページ直下) に置く注意 */
+.page_notice {
+    margin: 1.2rem var(--row_inset, 2rem) 0;
+}
+
+/* 選択欄 (select) の行: 名前が切れないよう、入力側を広めに取る。入りきらなければ入力欄を次の行へ回して全幅に (VRCT の DropdownMenu は折り返す。select は折り返せない)。
+   説明なしの行はラベルを中身の幅 (折り返さない) にして select を広く、説明つきの行は 32rem 取れないなら入力欄を下の行へ */
+.control:has(> select.field) {
+    flex: 1 1 28rem;
+}
+
+.card_label:not(:has(.desc)):has(+ .control > select.field) {
+    flex: 0 1 auto;
+    max-width: 100%;
+}
+
+/* 説明つきの行: 説明の列が細くならないよう最小幅を持たせ、入力側は 20rem 以内に収める (入りきらなければ入力欄を次の行へ) */
+.card_label:has(.desc) {
+    flex: 1.4 1 20rem;
+    min-width: min(20rem, 100%);
+}
+
+.card_label:has(.desc) + .control {
+    flex: 0 1 20rem;
+}
+
+.card_label:has(.desc) + .control:has(> select.field) {
+    flex: 1 1 32rem;
+}
+
+.row_compact .control:has(> select.field) {
+    flex-basis: 32rem; /* 最小窓 (420px) では次の行へ回して全幅にする */
+}
+
+.row_compact .card_label:not(:has(.desc)):has(+ .control > select.field) {
+    flex: 0 1 auto;
+}
+
+.row_inline .control:has(> select.field) {
+    flex-basis: 14rem;
 }

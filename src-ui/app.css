@@ -1,10 +1,10 @@
 /* 画面共通の土台。各画面の見た目は views/** /*.module.css */
 :root {
-    color-scheme: dark; /* ネイティブ部品 (select の一覧・チェックボックス) を暗色で */
+    color-scheme: dark; /* ネイティブ部品 (select の一覧・スクロールバー) を暗色で */
 }
 
 body {
-    background: var(--dark_950_color);
+    background: var(--dark_888_color); /* VRCT の App.module.scss .container */
     font-size: 1.4rem;
 }
 
@@ -28,10 +28,10 @@ button {
     cursor: pointer;
 }
 
-/* キーボード操作の現在地を必ず見せる */
+/* キーボード操作の現在地を必ず見せる (VRCT-Server・VRCT の Models と同じ: primary_200 の 2px・間隔 2px) */
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
-    outline: 2px solid var(--primary_300_color);
-    outline-offset: 1px;
+    outline: 0.2rem solid var(--primary_200_color);
+    outline-offset: 0.2rem;
 }
 
 /* ネイティブのファイル選択は固有の幅を持つので、狭い画面ではみ出さないように */
@@ -41,10 +41,57 @@ input[type="file"] {
 }
 
 input::placeholder {
-    color: var(--dark_600_color);
+    color: var(--dark_500_color);
 }
 
-/* reset.css は appearance: none にするので、ネイティブのまま使う部品は戻す */
-input[type="checkbox"], input[type="range"], select, progress {
+/* reset.css は appearance: none にするので、ネイティブのまま使う部品だけ戻す */
+select, input[type="range"] {
     appearance: auto;
+}
+
+/* 進捗 (VRCT の起動時 DL 画面と同じ: 高さ 8px・溝 dark_800・進む部分 primary_400) */
+progress {
+    appearance: none;
+    height: 0.8rem;
+    border: none;
+    background: var(--dark_800_color);
+}
+
+progress::-webkit-progress-bar {
+    background: var(--dark_800_color);
+}
+
+progress::-webkit-progress-value {
+    background: var(--primary_400_color);
+    transition: width 0.3s cubic-bezier(0, 1, 0.75, 1); /* mixins.scss $progress_ease */
+}
+
+/* 折りたたみ (details/summary): VRCT の Models の矢印 (.model_toggle) */
+summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.4rem;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+        display: none;
+    }
+    &::before {
+        content: "";
+        width: 0.7rem;
+        height: 0.7rem;
+        flex: none;
+        border: solid currentColor;
+        border-width: 0 0.15rem 0.15rem 0;
+        transform: rotate(-45deg);
+    }
+    &:hover {
+        color: var(--primary_200_color);
+    }
+}
+
+details[open] > summary::before {
+    transform: rotate(45deg);
 }
