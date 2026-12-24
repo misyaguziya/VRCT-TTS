@@ -6,6 +6,7 @@ import {
 } from "../../store.js";
 import { errorText, localizeError } from "../../texts.js";
 import { Icon } from "../common/Icon.jsx";
+import { markArrival, useArrivalFocus } from "../common/arrivalFocus.js";
 import { ConnDot } from "../common/ConnDot.jsx";
 import { EngineChip, SpeechChip } from "../common/EngineChip.jsx";
 import { hasMonitor } from "../common/OutputsForm.jsx";
@@ -21,7 +22,13 @@ const BUILTIN_ROUTES = ["voice_changer", "reader"];
 export const Main = () => {
     const T = useT();
     const state = useAtomValue(appStateAtom);
-    const openSettings = useOpenSettings();
+    const open = useOpenSettings();
+    const openSettings = (page) => {
+        markArrival("settings");
+        open(page);
+    };
+    const gear = useRef(null);
+    useArrivalFocus("main", () => gear.current); // 設定から戻ったら「設定」ボタンへ
     const error = useAtomValue(errorAtom);
     const devices = useDevices();
     // 展開して編集できるルートは同時に1つ (残りは1行のサマリ)
@@ -33,7 +40,7 @@ export const Main = () => {
                 <div className={s.header_right}>
                     <EngineChip engine={state.engine} short onClick={() => openSettings("voices")} />
                     <SpeechChip speech={state.speech} onClick={() => openSettings("voices")} />
-                    <button type="button" className={s.gear} onClick={() => openSettings("connection")} aria-label={T.open_settings}>
+                    <button type="button" ref={gear} className={s.gear} onClick={() => openSettings("connection")} aria-label={T.open_settings}>
                         <Icon name="settings" className={s.gear_icon} /><span className={s.gear_text}>{T.settings}</span>
                     </button>
                 </div>
@@ -222,12 +229,21 @@ const AddRoute = ({ routes }) => {
     const [open, setOpen] = useState(false);
     const [name, setName] = useState("");
     const [types, setTypes] = useState(["CHAT"]);
+    const opener = useRef(null);
+    const closed = useRef(false);
+    useEffect(() => { // 閉じたら、開いたボタンへ焦点を戻す (フォームごと消えて body に落ちないように)
+        if (!open && closed.current) {
+            closed.current = false;
+            opener.current?.focus();
+        }
+    }, [open]);
     if (!open) {
-        return <button type="button" className={s.add_route} onClick={() => setOpen(true)}><Icon name="add" />{T.add_route}</button>;
+        return <button type="button" ref={opener} className={s.add_route} onClick={() => setOpen(true)}><Icon name="add" />{T.add_route}</button>;
     }
     const toggle = (t) => setTypes((prev) => MSG_TYPES.filter((x) => (x === t ? !prev.includes(t) : prev.includes(x))));
     const base = routes.find((r) => r.id === "reader") ?? routes[0];
     const close = () => {
+        closed.current = true;
         setOpen(false);
         setName("");
         setTypes(["CHAT"]);
@@ -248,7 +264,8 @@ const AddRoute = ({ routes }) => {
         close();
     };
     return (
-        <form className={s.card_form} onSubmit={create} aria-label={T.add_route}>
+        <form className={s.card_form} onSubmit={create} aria-label={T.add_route}
+              onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229 && close()}>
             <Row label={T.route_name} variant="compact">{(id) => (
                 <input id={id} className={c.input} value={name} placeholder={T.new_route} autoFocus
                     onChange={(e) => setName(e.target.value)} />

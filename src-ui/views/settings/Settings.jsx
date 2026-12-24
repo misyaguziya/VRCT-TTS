@@ -1,5 +1,5 @@
 // 設定 (サイドバー型)
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, localizeError } from "../../texts.js";
@@ -9,6 +9,7 @@ import {
 } from "../../store.js";
 import { useNavigationMotion } from "../common/useNavigationMotion.js";
 import { Icon } from "../common/Icon.jsx";
+import { markArrival, useArrivalFocus } from "../common/arrivalFocus.js";
 import { ConnectionForm } from "../common/ConnectionForm.jsx";
 import { EngineChip } from "../common/EngineChip.jsx";
 import { VoiceModels } from "../common/VoiceModels.jsx";
@@ -33,15 +34,17 @@ export const Settings = () => {
     const [page, setPage] = useAtom(settingsPageAtom);
     const { body: Body, desc, note } = SECTIONS[page];
     const contentRef = useNavigationMotion(Object.keys(SECTIONS).indexOf(page), "y");
+    const nav = useRef(null);
+    useArrivalFocus("settings", () => nav.current.querySelector('[aria-current="page"]')); // メインから来たら、左メニューの今のページへ
     return (
         <div className={s.page}>
             <div className={s.layout}>
                 <aside className={s.sidebar}>
                     <div className={s.sidebar_inner}>
-                        <button type="button" className={s.back} title={T.back_to_main} onClick={() => setView("main")}>
+                        <button type="button" className={s.back} title={T.back_to_main} onClick={() => { markArrival("main"); setView("main"); }}>
                             <span className={s.nav_icon}><Icon name="back" /></span><span className={s.nav_text}>{T.back_to_main}</span>
                         </button>
-                        <nav className={s.nav} aria-label={T.nav_label}>
+                        <nav ref={nav} className={s.nav} aria-label={T.nav_label}>
                             {Object.entries(SECTIONS).map(([key, section]) => (
                                 <button key={key} type="button" title={T.nav[key]} aria-current={page === key ? "page" : undefined}
                                     className={key === "credits" ? `${s.nav_item} ${s.nav_separated}` : s.nav_item}
