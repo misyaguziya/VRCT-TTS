@@ -1,43 +1,47 @@
+/* VRCT の window_title_bar/WindowTitleBar.module.scss: 地 dark_900・高さ var(--title_bar_height) + 上の余白 .4rem・ボタン幅 2.8rem */
 .bar {
-    height: 3.2rem;
     flex-shrink: 0;
-    background: var(--dark_975_color);
+    background: var(--dark_900_color);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-left: 1.2rem;
+    height: calc(var(--title_bar_height) + 0.4rem);
+    padding-top: 0.4rem;
 }
 
 .title {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.6rem;
+    padding-left: 1rem;
     font-size: 1.2rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    color: var(--dark_450_color);
+}
+
+.logo {
+    width: 1.6rem;
+    height: 1.6rem;
+    pointer-events: none;
 }
 
 .buttons {
     display: flex;
-}
-
-.logo {
-    width: 2rem;
-    height: 2rem;
-    pointer-events: none;
+    align-items: stretch;
+    height: 100%;
 }
 
 .button {
     display: grid;
     place-items: center;
-    font: 1rem/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
-    width: 4.4rem;
-    height: 3.2rem;
-    color: var(--dark_500_color);
+    width: 2.8rem;
+    color: var(--dark_450_color);
 
     &:hover {
-        background: var(--dark_850_color);
-        color: var(--dark_basic_text_color);
+        background: var(--dark_800_color);
+        color: var(--dark_100_color);
+    }
+    &:active {
+        background: var(--dark_950_color);
     }
 }
 
@@ -47,4 +51,19 @@
     &:hover {
         background: var(--error_bc_color);
     }
+    &:active {
+        background: var(--error_bc_active_color);
+    }
+}
+
+.line {
+    font-size: 1.8rem;
+}
+
+.square {
+    font-size: 1.2rem;
+}
+
+.x_mark {
+    font-size: 1.8rem;
 }

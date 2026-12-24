@@ -6,15 +6,15 @@ import s from "./EngineChip.module.css";
  * 状態チップ。`onClick` があればボタン (メインのヘッダ: 設定の「声とエンジン」へ)、無ければ状態表示だけ。
  * `title` は理由 (エラー文など) を表示言語で。
  */
-const Chip = ({ state, text, title, onClick }) => {
+const Chip = ({ state, label, text, title, onClick }) => {
     const T = useT();
+    const full = label ? `${label} · ${text}` : text;
+    // メインのヘッダは今の画面と同じ丸薬 (押すと設定の「声とエンジン」へ。押せることは hover の枠で示す)
     return onClick ? (
-        <button type="button" className={`${s.chip} ${s.button} ${s[state]}`} onClick={onClick}
-            title={T.open_engine_settings(title ? `${text}: ${title}` : text)}>
-            {text}
-        </button>
+        <button type="button" className={`${s.pill} ${s[`pill_${state}`]}`} onClick={onClick}
+            title={T.open_engine_settings(title ? `${full}: ${title}` : full)}>{full}</button>
     ) : (
-        <span className={`${s.chip} ${s[state]}`} role="status" title={title}>{text}</span>
+        <span className={`${s.chip} ${s[state]}`} role="status" title={title}>{full}</span>
     );
 };
 
@@ -23,7 +23,7 @@ export const EngineChip = ({ engine, onClick, short }) => {
     const T = useT();
     return (
         <Chip state={engine.state} onClick={onClick} title={engine.message && localizeError(engine.message, T)}
-            text={`${short ? "VOICEVOX" : T.engine_prefix} · ${T.engine[engine.state]}`} />
+            label={short ? "VOICEVOX" : T.engine_prefix} text={T.engine[engine.state]} />
     );
 };
 
@@ -47,6 +47,6 @@ export const SpeechChip = ({ speech, onClick }) => {
     const top = active.reduce((a, e) => (RANK.indexOf(e.state) > RANK.indexOf(a.state) ? e : a));
     return (
         <Chip state={top.state} onClick={onClick} title={preparingTitle(top, T)}
-            text={`${T.speech_prefix} · ${T.speech_state[top.state]}`} />
+            label={T.speech_prefix} text={T.speech_state[top.state]} />
     );
 };

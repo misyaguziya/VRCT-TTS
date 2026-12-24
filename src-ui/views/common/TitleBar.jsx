@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useT } from "../../store.js";
 import appIcon from "../../../src-tauri/icons/128x128.png?inline";
+import { Icon } from "./Icon.jsx";
 import s from "./TitleBar.module.css";
 
 export const TitleBar = ({ title }) => {
@@ -31,13 +32,13 @@ export const TitleBar = ({ title }) => {
             </span>
             <div className={s.buttons}>
                 <button type="button" className={s.button} onClick={() => win.minimize()} aria-label={T.minimize} title={T.minimize}>
-                    <span aria-hidden="true">&#xE921;</span>
+                    <Icon name="minimize" className={s.line} />
                 </button>
                 <button type="button" className={s.button} onClick={() => win.toggleMaximize()} aria-label={sizeLabel} title={sizeLabel}>
-                    <span aria-hidden="true">{maximized ? "\uE923" : "\uE922"}</span>
+                    <Icon name={maximized ? "restore" : "maximize"} className={s.square} />
                 </button>
                 <button type="button" className={s.close} onClick={() => win.close()} aria-label={T.close} title={T.close}>
-                    <span aria-hidden="true">&#xE8BB;</span>
+                    <Icon name="close" className={s.x_mark} />
                 </button>
             </div>
         </header>

@@ -29,34 +29,32 @@
 .text {
     display: flex;
     flex-direction: column;
+    gap: 0.2rem;
     min-width: 0;
 }
 
 .label {
-    font-size: 1.3rem;
-    font-weight: 700;
+    font-size: 1.4rem;
 }
 
 .sub {
-    font-size: 1.1rem;
-    color: var(--dark_500_color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 1.2rem;
+    color: var(--dark_400_color);
+    overflow-wrap: anywhere; /* v2: 省略せず折り返す (メインのヘッダで丸薬と 1 行に収めるため) */
 }
 
 .hint {
-    font-size: 1.1rem;
+    font-size: 1.2rem;
     line-height: 1.5;
-    color: #f0c890;
+    color: var(--warning_color);
 }
 
 .link {
-    color: var(--primary_300_color);
+    color: var(--primary_200_color);
     text-decoration: underline;
     white-space: nowrap;
 
     &:hover {
-        color: var(--primary_100_color);
+        color: var(--dark_basic_text_color);
     }
 }
