@@ -1,14 +1,22 @@
+/* 初回セットアップ。VRCT には同じ画面が無い (起動時のダウンロード画面は 450×220 の別ウィンドウ) ので、
+   部品は設定と同じ。手順の線は起動時の進捗 (progress_bar: 溝 dark_800・進んだ所 primary_400) に合わせる */
 .page {
     height: 100%;
     display: flex;
     flex-direction: column;
+    background: var(--dark_900_color);
 }
 
 .head {
-    padding: 2rem 2.4rem 0;
+    padding: 2rem 2rem 0.6rem; /* v3: 下に余白 (スクロールした中身が説明文に接しないように) */
     display: flex;
     flex-direction: column;
     gap: 1.4rem;
+
+    @media (max-height: 560px) {
+        padding-top: 1.2rem;
+        gap: 0.8rem;
+    }
 }
 
 .steps {
@@ -26,53 +34,67 @@
 
 .bar {
     height: 0.4rem;
-    border-radius: 0.2rem;
-    background: var(--dark_850_color);
+    background: var(--dark_800_color);
 }
 
 .bar_on {
     composes: bar;
-    background: var(--primary_300_color);
+    background: var(--primary_400_color);
 }
 
 .step_name {
-    font-size: 1.1rem;
-    color: var(--dark_500_color);
+    font-size: 1.2rem;
+    color: var(--dark_400_color);
 }
 
 .step_name_on {
     composes: step_name;
     color: var(--dark_basic_text_color);
-    font-weight: 700;
 }
 
 .h1 {
     font-size: 2rem;
-    font-weight: 700;
+    font-weight: 400;
 }
 
 .desc {
-    margin-top: 0.6rem;
-    font-size: 1.3rem;
-    color: var(--dark_500_color);
+    margin-top: 0.8rem;
+    font-size: 1.2rem;
+    color: var(--dark_400_color);
     line-height: 1.6;
 }
 
 .body {
+    /* 声の一覧の 1 人ずつの箱と、同意 + ダウンロードの箱 (VoiceModels)。ページの地が dark_900 なので、同じ dark_900 だと箱が消える (所有者の直し 3)。
+       dark_850 は地に 1.28:1 で箱の範囲が見える (今の画面は地 dark_950 に箱 dark_900 = 1.22:1) */
+    --voice_bg: var(--dark_850_color);
+    --row_pad: 1.2rem 0; /* 行の文字は見出し (h1) と同じ左端 (2rem) に揃える */
+    --row_inset: 0;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 1.4rem 2.4rem;
+    /* まだ下に続くときだけ、下端に影を出す (スクロールできることの印) */
+    background:
+        linear-gradient(var(--dark_900_color) 30%, transparent) center top / 100% 2.4rem no-repeat local,
+        linear-gradient(transparent, var(--dark_900_color) 70%) center bottom / 100% 2.4rem no-repeat local,
+        radial-gradient(farthest-side at 50% 0, #0007, transparent) center top / 100% 1rem no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, #0007, transparent) center bottom / 100% 1rem no-repeat scroll;
+    padding: 0.4rem 2rem 1.4rem;
     display: flex;
     flex-direction: column;
     gap: 1rem;
 }
 
+.body > * {
+    flex-shrink: 0;
+}
+
 .nav {
-    background: var(--dark_975_color);
-    padding: 1.4rem 2.4rem 1.8rem;
+    border-top: 0.1rem solid var(--dark_800_color);
+    padding: 1.2rem 2rem;
     display: flex;
     justify-content: flex-end;
     gap: 1rem;
-    min-height: 7.2rem;
+    min-height: 6.4rem;
 }
+
