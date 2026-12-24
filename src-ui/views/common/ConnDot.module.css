@@ -43,7 +43,12 @@
     overflow-wrap: anywhere; /* v2: 省略せず折り返す (メインのヘッダで丸薬と 1 行に収めるため) */
 }
 
+/* メインのヘッダ (flex-wrap) の中で、チップと設定ボタンの下に全幅の 1 行 (狭い列で 3〜4 行に折り返してヘッダが高くなるのを避ける) */
 .hint {
+    flex: 0 0 100%;
+    order: 1;
+    margin: 0;
+    padding-bottom: 0.8rem;
     font-size: 1.2rem;
     line-height: 1.5;
     color: var(--warning_color);
