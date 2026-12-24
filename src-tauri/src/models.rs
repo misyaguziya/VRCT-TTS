@@ -421,6 +421,31 @@ mod tests {
     }
 
     #[test]
+    fn mid_body_disconnect_gets_download_network_code() {
+        use std::io::{Read as _, Write as _};
+        // 127.0.0.1 の空きポートで、Content-Length を大きく宣言して本体の一部だけ送って閉じる (外のネットワークは使わない。https_only は付けず http で)
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf); // リクエストを読み捨てる
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\nabc").unwrap();
+            // sock を drop して接続を閉じる (本体は 3 バイトしか届かない)
+        });
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let err = tauri::async_runtime::block_on(async {
+            let mut resp = client.get(format!("http://127.0.0.1:{port}/0.vvm")).send().await?;
+            while resp.chunk().await?.is_some() {}
+            Ok::<(), reqwest::Error>(())
+        })
+        .unwrap_err();
+        server.join().unwrap();
+        let e = AppError::from(network_code(anyhow::Error::new(err).context("0.vvm")));
+        assert_eq!(e.code, Code::DownloadNetwork, "{}", e.message);
+    }
+
+    #[test]
     fn credit_notation() {
         let terms = "# 規約\n\n## ずんだもん\n\n「VOICEVOX:ずんだもん」とクレジットを記載すれば\n\n\
             ## もち子さん\n\n個人が…\n「VOICEVOX:もち子(cv 明日葉よもぎ)」とクレジットを記載すれば、\n";
