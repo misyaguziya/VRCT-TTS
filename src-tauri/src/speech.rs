@@ -659,13 +659,7 @@ impl Speech {
         let installed = runtime_verified(&dir, RUNTIME_DLLS);
         self.runtime_installed.store(installed, Ordering::Release);
         if !installed || lock(&self.lib).is_err() {
-            let r = if installed {
-                open_lib(&dir.join("speech.dll"))
-            } else if dir.exists() || self.dir.join("speech.dll").exists() {
-                Err(coded(Code::DllDamaged, "the speech.cpp runtime is outdated, incomplete or damaged; press Download in the Local TTS settings to update it").into())
-            } else {
-                Err(coded(Code::DllMissing, "speech.dll is missing; press Download in the Local TTS settings to get it again").into())
-            };
+            let r = if installed { open_lib(&dir.join("speech.dll")) } else { Err(runtime_absent(&self.dir, &dir)) };
             *lock(&self.gpu) = r.as_ref().ok().map(|(_, gpu)| gpu.clone());
             *lock(&self.lib) = r.map(|(api, _)| api);
         }
@@ -1137,9 +1131,9 @@ fn dll_verified(path: &Path, size: u64, sha: &str) -> bool {
 }
 
 /// 版ごとのディレクトリに導入する。旧版の DLL・モデルは更新失敗や中断の影響を受けない。
-fn install_runtime(bytes: &[u8], dir: &Path) -> anyhow::Result<()> {
+fn install_runtime(bytes: &[u8], dir: &Path, dlls: &[(&str, u64, &str)]) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
-    for &(name, size, sha) in RUNTIME_DLLS {
+    for &(name, size, sha) in dlls {
         let dest = dir.join(name);
         if dll_verified(&dest, size, sha) {
             continue;
@@ -1158,17 +1152,84 @@ fn install_runtime(bytes: &[u8], dir: &Path) -> anyhow::Result<()> {
         if result.is_err() {
             let _ = std::fs::remove_file(&part);
         }
-        result.with_context(|| name)?;
+        result.with_context(|| name.to_owned())?;
     }
     Ok(())
+}
+
+/// 導入し、全 DLL の照合が済んでから古い版のファイルを掃除する。掃除の失敗は導入の結果に影響しない。
+fn install_and_clean(bytes: &[u8], speech_dir: &Path, runtime: &Path, dlls: &[(&str, u64, &str)]) -> anyhow::Result<()> {
+    install_runtime(bytes, runtime, dlls)?;
+    remove_old_runtimes(speech_dir, runtime, dlls);
+    Ok(())
+}
+
+/// リンク (シンボリックリンク・ジャンクションなどの再解析ポイント) ではない
+fn is_plain(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false; // FILE_ATTRIBUTE_REPARSE_POINT
+        }
+    }
+    !meta.file_type().is_symlink()
+}
+
+/// speech フォルダー直下の、アプリが作った古い版の置き場: 名前が `runtime-<数字>.<数字>.<数字>` で、今の版 (`current`) でない、
+/// 本物のフォルダー。ファイル・リンク・形の違う名前 (`runtime-0.19.0.bak` など) は含めない
+fn old_runtime_dirs(speech_dir: &Path, current: &Path) -> Vec<PathBuf> {
+    let is_version = |v: &str| v.split('.').count() == 3 && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    std::fs::read_dir(speech_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().and_then(|n| n.strip_prefix("runtime-")).is_some_and(is_version))
+        .filter(|e| Some(e.file_name().as_os_str()) != current.file_name())
+        .filter(|e| e.path().symlink_metadata().is_ok_and(|m| m.is_dir() && is_plain(&m)))
+        .map(|e| e.path())
+        .collect()
+}
+
+/// 旧配置 (speech フォルダー直下の speech.dll と speech.dll.sha256。ふつうのファイルだけ)
+fn legacy_files(speech_dir: &Path) -> Vec<PathBuf> {
+    ["speech.dll", "speech.dll.sha256"]
+        .map(|n| speech_dir.join(n))
+        .into_iter()
+        .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file() && is_plain(&m)))
+        .collect()
+}
+
+/// 今の版が全部照合できているときだけ、古い版のファイルを消す。使用中などで消せなくても無視する。
+/// リンクは触れずに残す (先もたどらない)。models・参照声・設定には触れない
+fn remove_old_runtimes(speech_dir: &Path, runtime: &Path, dlls: &[(&str, u64, &str)]) {
+    if !runtime_verified(runtime, dlls) {
+        return;
+    }
+    for d in old_runtime_dirs(speech_dir, runtime) {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    for f in legacy_files(speech_dir) {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
+/// runtime が使えない理由。何も入っていなければ「無い」(ダウンロード)、旧版 (旧配置の speech.dll・古い `runtime-<版>`) や
+/// 現行版の欠け・破損は「更新が必要」
+fn runtime_absent(speech_dir: &Path, runtime: &Path) -> AppError {
+    if runtime.exists() || speech_dir.join("speech.dll").exists() || !old_runtime_dirs(speech_dir, runtime).is_empty() {
+        coded(Code::DllDamaged, "the speech.cpp runtime is outdated, incomplete or damaged; press Download in the Local TTS settings to update it").into()
+    } else {
+        coded(Code::DllMissing, "speech.dll is missing; press Download in the Local TTS settings to get it again").into()
+    }
 }
 
 async fn fetch_runtime(app: &AppHandle, client: &reqwest::Client, speech_dir: &Path, runtime: &Path, cancel: &AtomicBool) -> anyhow::Result<()> {
     let zip = speech_dir.join("speech.zip.part");
     let r = async {
         models::fetch_inner(app, client, &ZIP, &zip, cancel).await?;
-        let (zip, runtime) = (zip.clone(), runtime.to_owned());
-        tauri::async_runtime::spawn_blocking(move || install_runtime(&std::fs::read(zip)?, &runtime)).await?
+        let (zip, runtime, speech_dir) = (zip.clone(), runtime.to_owned(), speech_dir.to_owned());
+        tauri::async_runtime::spawn_blocking(move || install_and_clean(&std::fs::read(zip)?, &speech_dir, &runtime, RUNTIME_DLLS)).await?
     }
     .await;
     let _ = std::fs::remove_file(&zip);
@@ -1208,12 +1269,11 @@ mod benchmark;
 mod tests {
     use super::*;
 
-    #[test]
-    fn reads_zip_entry() {
-        // stored の "a.txt" と deflate の "b.txt" を持つ最小の zip を組み立てる
+    /// (名前, 圧縮方式 0=stored 8=deflate, 中身 (圧縮済み)) を持つ最小の zip を組み立てる
+    fn build_zip(entries: &[(&str, u16, &[u8])]) -> Vec<u8> {
         let mut z = Vec::new();
         let mut cd = Vec::new();
-        let mut add = |name: &str, method: u16, data: &[u8], z: &mut Vec<u8>| {
+        for &(name, method, data) in entries {
             let off = z.len() as u32;
             let mut local = b"PK\x03\x04".to_vec();
             local.extend_from_slice(&[20, 0, 0, 0]);
@@ -1235,17 +1295,24 @@ mod tests {
             c.extend_from_slice(&off.to_le_bytes());
             c.extend_from_slice(name.as_bytes());
             cd.extend_from_slice(&c);
-        };
-        add("a.txt", 0, b"hello", &mut z);
-        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-        std::io::Write::write_all(&mut enc, b"world world world").unwrap();
-        add("b.txt", 8, &enc.finish().unwrap(), &mut z);
+        }
         let cd_off = z.len() as u32;
         z.extend_from_slice(&cd);
-        z.extend_from_slice(b"PK\x05\x06\0\0\0\0\x02\0\x02\0");
+        z.extend_from_slice(b"PK\x05\x06\0\0\0\0");
+        z.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(entries.len() as u16).to_le_bytes());
         z.extend_from_slice(&(cd.len() as u32).to_le_bytes());
         z.extend_from_slice(&cd_off.to_le_bytes());
         z.extend_from_slice(&[0, 0]);
+        z
+    }
+
+    #[test]
+    fn reads_zip_entry() {
+        // stored の "a.txt" と deflate の "b.txt" を持つ最小の zip
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut enc, b"world world world").unwrap();
+        let z = build_zip(&[("a.txt", 0, b"hello"), ("b.txt", 8, &enc.finish().unwrap())]);
         let read = |n: &str| {
             let mut s = String::new();
             zip_entry(&z, n).map(|mut r| r.read_to_string(&mut s).map(|_| s)).map(|r| r.unwrap())
@@ -1378,9 +1445,187 @@ mod tests {
         std::fs::write(&ggml, b"bad").unwrap();
         std::fs::write(marker(&ggml), sha).unwrap();
         assert!(!runtime_verified(&dir, &dlls), "same-size corruption with a stale marker");
-        assert!(install_runtime(b"invalid ZIP", &dir).is_err());
+        assert!(install_runtime(b"invalid ZIP", &dir, RUNTIME_DLLS).is_err());
         assert_eq!(std::fs::read(dir.join("speech.dll")).unwrap(), b"abc");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ---- 旧版の判定・掃除 ----
+
+    const ABC_SHA: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const TEST_DLLS: [(&str, u64, &str); 2] = [("speech.dll", 3, ABC_SHA), ("ggml.dll", 3, ABC_SHA)];
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("vrct-tts-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put(p: &Path, body: &[u8]) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    }
+
+    /// ジャンクション (Windows。管理者権限が要らない)
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        let st = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+        assert!(st.status.success(), "mklink {link:?}: {}{}", String::from_utf8_lossy(&st.stdout), String::from_utf8_lossy(&st.stderr));
+    }
+
+    #[test]
+    fn old_runtime_is_update_needed() {
+        let dir = temp("absent");
+        let cur = dir.join("runtime-0.20.0");
+        let code = |d: &Path| runtime_absent(d, &cur).code;
+        assert_eq!(code(&dir), Code::DllMissing, "何も入っていない");
+        // 形の違う名前・ファイルは旧版ではない
+        for n in ["runtime-0.19.0.bak", "runtime-latest", "runtime-", "runtime-1.2", "runtime-1.2.x", "runtime-1..2", "xruntime-0.19.0", "models"] {
+            std::fs::create_dir_all(dir.join(n)).unwrap();
+        }
+        put(&dir.join("runtime-0.18.0"), b"x"); // 名前は合うがファイル
+        put(&dir.join("speech.dll.sha256"), b"x"); // マーカーだけでは旧版と言わない
+        assert_eq!(code(&dir), Code::DllMissing);
+        // 旧配置の speech.dll
+        put(&dir.join("speech.dll"), b"x");
+        assert_eq!(code(&dir), Code::DllDamaged);
+        std::fs::remove_file(dir.join("speech.dll")).unwrap();
+        assert_eq!(code(&dir), Code::DllMissing);
+        // 前の版 (v0.19.0) の runtime
+        std::fs::create_dir_all(dir.join("runtime-0.19.0")).unwrap();
+        assert_eq!(code(&dir), Code::DllDamaged);
+        std::fs::remove_dir_all(dir.join("runtime-0.19.0")).unwrap();
+        assert_eq!(code(&dir), Code::DllMissing);
+        // 欠けた・壊れた現行版は今まで通り
+        std::fs::create_dir_all(&cur).unwrap();
+        assert_eq!(code(&dir), Code::DllDamaged);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn runtime_link_is_not_old_version() {
+        let dir = temp("absent-link");
+        let target = temp("absent-link-target");
+        junction(&dir.join("runtime-0.19.0"), &target);
+        assert_eq!(runtime_absent(&dir, &dir.join("runtime-0.20.0")).code, Code::DllMissing);
+        std::fs::remove_dir(dir.join("runtime-0.19.0")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&target).unwrap();
+    }
+
+    fn good_zip() -> Vec<u8> {
+        build_zip(&[("speech.dll", 0, b"abc"), ("ggml.dll", 0, b"abc")])
+    }
+
+    /// 掃除してはいけないものを置く
+    fn put_keepers(dir: &Path) -> Vec<PathBuf> {
+        let keep = ["models/a.gguf", "models/a.gguf.sha256", "voices/ref.wav", "config.json", "LICENSE-speech.cpp.txt", "runtime-0.19.0.bak/speech.dll", "runtime-latest/speech.dll", "runtime-/x"];
+        for k in keep {
+            put(&dir.join(k), b"keep");
+        }
+        put(&dir.join("runtime-0.18.0"), b"a file, not a folder");
+        let mut v: Vec<PathBuf> = keep.iter().map(|k| dir.join(k)).collect();
+        v.push(dir.join("runtime-0.18.0"));
+        v
+    }
+
+    fn put_old(dir: &Path) -> Vec<PathBuf> {
+        let old = ["runtime-0.19.0/speech.dll", "runtime-0.19.0/ggml.dll", "runtime-0.16.0/speech.dll", "speech.dll", "speech.dll.sha256"];
+        for o in old {
+            put(&dir.join(o), b"old");
+        }
+        ["runtime-0.19.0", "runtime-0.16.0", "speech.dll", "speech.dll.sha256"].iter().map(|o| dir.join(o)).collect()
+    }
+
+    #[test]
+    fn cleans_old_versions_after_install() {
+        let dir = temp("clean");
+        let cur = dir.join("runtime-0.20.0");
+        let (keep, old) = (put_keepers(&dir), put_old(&dir));
+        install_and_clean(&good_zip(), &dir, &cur, &TEST_DLLS).unwrap();
+        assert!(runtime_verified(&cur, &TEST_DLLS), "今の版は残る");
+        assert!(old.iter().all(|p| !p.exists()), "古い版・旧配置は消える");
+        assert!(keep.iter().all(|p| p.exists()), "関係のないものは残る");
+        // 導入済みの今の版を含む呼び出しをもう一度しても同じ
+        install_and_clean(&good_zip(), &dir, &cur, &TEST_DLLS).unwrap();
+        assert!(runtime_verified(&cur, &TEST_DLLS) && keep.iter().all(|p| p.exists()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_everything_when_install_fails() {
+        // 壊れた zip・中身の欠けた zip・ハッシュが合わない zip・サイズが合わない zip
+        let cases = [
+            b"invalid ZIP".to_vec(),
+            build_zip(&[("speech.dll", 0, b"abc")]),
+            build_zip(&[("speech.dll", 0, b"abc"), ("ggml.dll", 0, b"bad")]),
+            build_zip(&[("speech.dll", 0, b"abc"), ("ggml.dll", 0, b"abcd")]),
+        ];
+        for (i, zip) in cases.iter().enumerate() {
+            let dir = temp(&format!("fail{i}"));
+            let cur = dir.join("runtime-0.20.0");
+            let (keep, old) = (put_keepers(&dir), put_old(&dir));
+            assert!(install_and_clean(zip, &dir, &cur, &TEST_DLLS).is_err(), "case {i}");
+            assert!(keep.iter().chain(&old).all(|p| p.exists()), "case {i}: 何も消えない");
+            assert!(!runtime_verified(&cur, &TEST_DLLS), "case {i}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn does_not_clean_unless_current_runtime_verified() {
+        let dir = temp("unverified");
+        let cur = dir.join("runtime-0.20.0");
+        let (keep, old) = (put_keepers(&dir), put_old(&dir));
+        put(&cur.join("speech.dll"), b"abc"); // ggml.dll が無い
+        remove_old_runtimes(&dir, &cur, &TEST_DLLS);
+        put(&cur.join("ggml.dll"), b"bad"); // 同じサイズの破損
+        remove_old_runtimes(&dir, &cur, &TEST_DLLS);
+        assert!(keep.iter().chain(&old).all(|p| p.exists()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 使用中で消せない (Windows: 削除の共有なしで開いているファイル) ときも導入は成功し、消せるものと関係ないものだけが残る
+    #[cfg(windows)]
+    #[test]
+    fn install_succeeds_when_old_file_is_in_use() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = temp("inuse");
+        let cur = dir.join("runtime-0.20.0");
+        let (keep, _) = (put_keepers(&dir), put_old(&dir));
+        let locked = std::fs::OpenOptions::new().read(true).share_mode(1).open(dir.join("runtime-0.19.0/speech.dll")).unwrap();
+        install_and_clean(&good_zip(), &dir, &cur, &TEST_DLLS).unwrap();
+        assert!(runtime_verified(&cur, &TEST_DLLS));
+        assert!(keep.iter().all(|p| p.exists()));
+        assert!(dir.join("runtime-0.19.0/speech.dll").exists(), "使用中のものは残る");
+        assert!(!dir.join("speech.dll").exists(), "消せるものは消える");
+        drop(locked);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// リンクは触れずに残し、先もたどらない。古い runtime の中のリンクも、先の中身は消さない
+    #[cfg(windows)]
+    #[test]
+    fn never_follows_links() {
+        let dir = temp("links");
+        let target = temp("links-target");
+        let cur = dir.join("runtime-0.20.0");
+        put(&target.join("keep.txt"), b"keep");
+        put(&target.join("runtime-0.19.0/speech.dll"), b"keep");
+        // runtime-0.18.0 自体がリンク / runtime-0.19.0 の中にリンク / 旧配置の speech.dll のところにフォルダーへのリンク
+        junction(&dir.join("runtime-0.18.0"), &target);
+        put(&dir.join("runtime-0.19.0/speech.dll"), b"old");
+        junction(&dir.join("runtime-0.19.0").join("inner"), &target);
+        install_and_clean(&good_zip(), &dir, &cur, &TEST_DLLS).unwrap();
+        assert!(!dir.join("runtime-0.19.0").exists(), "リンクを含む古い runtime は消える");
+        assert!(target.join("keep.txt").exists() && target.join("runtime-0.19.0/speech.dll").exists(), "リンクの先は残る");
+        assert!(dir.join("runtime-0.18.0").join("keep.txt").exists(), "リンクそのものも触れずに残す");
+        std::fs::remove_dir(dir.join("runtime-0.18.0")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(target.join("keep.txt").exists());
+        std::fs::remove_dir_all(&target).unwrap();
     }
 
     /// 公開 ZIP をアプリと同じ経路で指定の検証用ディレクトリに導入する。
@@ -1392,7 +1637,7 @@ mod tests {
         models::verify(&zip, ZIP.sha256)?;
         let dir = PathBuf::from(std::env::var("VRCT_TTS_TEST_RUNTIME_DIR")?);
         println!("Runtime verified before installation: {}", runtime_verified(&dir, RUNTIME_DLLS));
-        install_runtime(&zip, &dir)?;
+        install_runtime(&zip, &dir, RUNTIME_DLLS)?;
         assert!(runtime_verified(&dir, RUNTIME_DLLS));
         println!("Verified {} runtime DLLs", RUNTIME_DLLS.len());
         Ok(())

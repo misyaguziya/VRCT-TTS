@@ -20,7 +20,7 @@
 
 アプリは ZIP のサイズと公開の SHA-256 を確認した後、`speech/runtime-0.20.0/` に speech.dll と ggml の DLL 12本を配置する。ggml.dll、ggml-base.dll、ggml-vulkan.dll、CPU 別の9本が対象で、speech.exe、speech.lib、speech.h は展開しない。各 DLL は一時ファイルでサイズと SHA-256 を照合してからリネームし、全13本の照合が通ると導入済みになる。起動時と設定画面での再読み込み時にも全13本を検証する。
 
-旧版の `speech/speech.dll` だけの状態では更新が必要と表示する。版ごとに別の場所へ導入するため、途中で中断しても旧 DLL と既存モデルは使える状態で残り、再試行では不足・破損分を展開する。Windows では speech.dll を Win32 形式の絶対パスに正規化し、そのディレクトリを依存 DLL の探索に含める。NSIS は speech.cpp を同梱せず、アプリが必要に応じて取得する。
+旧版の `speech/speech.dll` だけの状態や、古い版の `speech/runtime-<版>/` だけの状態では更新が必要と表示する。新しい版の全 DLL の照合が済んだ後に、古い `runtime-<数字>.<数字>.<数字>` フォルダー・旧配置の `speech.dll`・`speech.dll.sha256` を消す (models・参照声・設定・リンクには触れない。消せなくても導入は成功)。版ごとに別の場所へ導入するため、途中で中断しても旧 DLL と既存モデルは使える状態で残り、再試行では不足・破損分を展開する。Windows では speech.dll を Win32 形式の絶対パスに正規化し、そのディレクトリを依存 DLL の探索に含める。NSIS は speech.cpp を同梱せず、アプリが必要に応じて取得する。
 
 ## Irodori の選択
 
