@@ -169,12 +169,6 @@ export const useVoiceHint = (route, models) => {
     return v.engine === "google" ? T.voice_hint_google : name ? T.voice_hint(name, other) : "";
 };
 
-/** 単位 H までの互換: 旧い呼び出し側 (Main.jsx・Settings.jsx) 用。D・F で useVoiceHint に替えたあと消す */
-export const VoiceHint = ({ route, models, wide }) => {
-    const text = useVoiceHint(route, models);
-    return text && <p className={wide ? c.hint_wide : c.hint}>{text}</p>;
-};
-
 /** 仮想デバイスを先頭に。`none` を渡すと「なし」(値 null) を先頭に置く */
 export const DeviceSelect = ({ id, value, devices, onChange, none }) => {
     const T = useT();

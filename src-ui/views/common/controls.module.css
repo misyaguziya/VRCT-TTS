@@ -576,18 +576,6 @@ input.range {
     white-space: nowrap;
 }
 
-/* 旧: 入力欄の下に添える補足 (いまは Row の desc に入れる) */
-.hint {
-    font-size: 1.2rem;
-    line-height: 1.5;
-    color: var(--dark_400_color);
-}
-
-/* 単位 H までの互換 (VoiceHint の wide) */
-.hint_wide {
-    composes: hint;
-}
-
 /* ---- トグルスイッチ (toggle_control_styles): 設定は 4rem × 1.6rem、メインは 3.6rem × 1.4rem (MainFunctionSwitch の .toggle_control)。
    寸法は --toggle_width / --toggle_height / --toggle_gutter で替える。押せる範囲は縦 2.4rem ---- */
 .switch[type="checkbox"] { /* app.css の input[type="checkbox"] { appearance: auto } より強く */
