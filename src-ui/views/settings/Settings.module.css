@@ -163,7 +163,7 @@
 }
 
 .credit {
-    font-size: 1.3rem;
+    font-size: 1.4rem;
     user-select: text;
 }
 
@@ -171,10 +171,10 @@
     max-height: 24rem;
     overflow-y: auto;
     background: var(--dark_950_color);
-    border-radius: 0.6rem;
+    border-radius: 0.4rem;
     padding: 0.8rem 1.2rem;
     font-family: inherit;
-    font-size: 1.1rem;
+    font-size: 1.2rem;
     line-height: 1.6;
     white-space: pre-wrap;
     user-select: text;

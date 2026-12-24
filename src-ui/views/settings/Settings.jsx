@@ -240,10 +240,10 @@ const Credits = () => {
     }, []);
     return (
         <>
-            <div className={c.box}>
+            <div className={c.group}>
                 {credits.length ? credits.map((x) => <p key={x} className={s.credit}>{x}</p>) : <p className={c.muted}>{T.credits_none}</p>}
             </div>
-            <section className={c.box} aria-label={T.credits_speech}>
+            <section className={c.group} aria-label={T.credits_speech}>
                 <h2 className={c.box_title}>{T.credits_speech}</h2>
                 <p className={c.muted}>{T.credits_speech_desc}</p>
                 {!licenses && <p className={c.muted}>{T.licenses_loading}</p>}
@@ -265,7 +265,7 @@ const Credits = () => {
                 <p className={c.warning}>{T.irodori_ethics}</p>
             </section>
             {[[T.terms_models, terms?.models], [T.terms_ort, terms?.onnxruntime]].map(([name, text]) => (
-                <section key={name} className={c.box} aria-label={name}>
+                <section key={name} className={c.group} aria-label={name}>
                     <h2 className={c.box_title}>{name}</h2>
                     <pre className={s.terms} tabIndex={0}>{text ?? localizeError(terms?.error, T) ?? T.terms_loading}</pre>
                 </section>
