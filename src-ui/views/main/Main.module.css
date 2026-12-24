@@ -98,8 +98,9 @@
 
 .more_top {
     top: 0;
-    height: 1.6rem;
-    background: linear-gradient(var(--dark_888_color), transparent);
+    height: 2.4rem;
+    align-items: flex-start;
+    background: linear-gradient(var(--dark_888_color) 30%, transparent);
 }
 
 .more_bottom {
@@ -113,6 +114,10 @@
     font-size: 2rem;
     color: var(--dark_350_color);
     transform: rotate(90deg); /* chevron は右向きなので下向きに */
+}
+
+.more_icon_up {
+    transform: rotate(-90deg);
 }
 
 .routes_wrap[data-more="above"] .more_top,

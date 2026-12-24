@@ -136,7 +136,7 @@ const ScrollHint = ({ className, scrollClassName, children }) => {
     return (
         <div className={className} data-more={more}>
             <div ref={ref} className={scrollClassName}>{children}</div>
-            <span className={s.more_top} aria-hidden="true" />
+            <span className={s.more_top} aria-hidden="true"><Icon name="chevron" className={`${s.more_icon} ${s.more_icon_up}`} /></span>
             <span className={s.more_bottom} aria-hidden="true"><Icon name="chevron" className={s.more_icon} /></span>
         </div>
     );
