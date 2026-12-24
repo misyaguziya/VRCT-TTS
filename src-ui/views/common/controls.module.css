@@ -139,8 +139,8 @@
     display: inline-block;
     flex: none;
     width: 1em;
-    font: 1.6rem/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
-    text-align: center;
+    height: 1em;
+    font-size: 1.6rem;
     pointer-events: none;
 }
 
