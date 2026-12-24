@@ -37,27 +37,29 @@ export const Settings = () => {
         <div className={s.page}>
             <div className={s.layout}>
                 <aside className={s.sidebar}>
-                    <button type="button" className={s.back} onClick={() => setView("main")}>
-                        <Icon name="back" />{T.back_to_main}
-                    </button>
-                    <nav className={s.nav} aria-label={T.nav_label}>
-                        {Object.entries(SECTIONS).map(([key, section]) => (
-                            <button key={key} type="button" aria-current={page === key ? "page" : undefined}
-                                className={key === "credits" ? s.nav_bottom : s.nav_item}
-                                onClick={() => setPage(key)}>
-                                <Icon name={section.icon} /><span>{T.nav[key]}</span>
-                            </button>
-                        ))}
-                    </nav>
+                    <div className={s.sidebar_inner}>
+                        <button type="button" className={s.back} title={T.back_to_main} onClick={() => setView("main")}>
+                            <span className={s.nav_icon}><Icon name="back" /></span><span className={s.nav_text}>{T.back_to_main}</span>
+                        </button>
+                        <nav className={s.nav} aria-label={T.nav_label}>
+                            {Object.entries(SECTIONS).map(([key, section]) => (
+                                <button key={key} type="button" title={T.nav[key]} aria-current={page === key ? "page" : undefined}
+                                    className={key === "credits" ? `${s.nav_item} ${s.nav_separated}` : s.nav_item}
+                                    onClick={() => setPage(key)}>
+                                    <span className={s.nav_icon}><Icon name={section.icon} /></span><span className={s.nav_text}>{T.nav[key]}</span>
+                                </button>
+                            ))}
+                        </nav>
+                    </div>
                 </aside>
                 <main key={page} className={s.content} ref={contentRef}>
                     <div>
-                        <h1 className={s.h1}>{T.nav[page]}</h1>
+                        <h1 className={`${c.section_label} ${s.h1}`}>{T.nav[page]}</h1>
                         <p className={s.desc}>{T[desc]}</p>
                     </div>
                     <ErrorBox message={error} />
                     <Body />
-                    {note && <p className={c.muted}>{T[note]}</p>}
+                    {note && <p className={`${c.muted} ${s.desc}`}>{T[note]}</p>}
                 </main>
             </div>
         </div>
