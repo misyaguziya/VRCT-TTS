@@ -171,7 +171,7 @@
     color: var(--dark_400_color);
     font-size: 1.6rem;
     flex-shrink: 0;
-    transition: transform 0.15s;
+    transition: transform 220ms cubic-bezier(0.3, 0.7, 0.2, 1); /* VRCT の VR 設定の広がる選択欄の矢印と同じ: VrKeyboardWindow.module.scss:706 の .fold_chevron */
 
     @media (prefers-reduced-motion: reduce) {
         transition: none;

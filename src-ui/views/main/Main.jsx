@@ -156,16 +156,35 @@ const ScrollHint = ({ className, scrollClassName, children }) => {
 
 const describe = (route, T) => T.route_desc(route.types.map((t) => T.msg_types[t] ?? t).join(T.msg_type_sep), route.types.join(", "));
 
-/** 設定を開く・閉じるときの動き: 高さを 0 ↔ 中身の高さへ 0.3 秒 ease で (VRCT の機能設定の引き出し MessageLogSettingsContainer.module.scss:10 `transition: top 0.3s ease` は開くのも閉じるのも同じ時間・同じ曲線)。
- *  開いている最中にもう一度押したら、その場から逆向きに戻る (飛ばない)。prefers-reduced-motion のときは動かさず、開くのも閉じるのも即座。
+/** 設定を開く・閉じるときの動き: 高さを 0 ↔ 中身の高さへ 220ms / cubic-bezier(0.3, 0.7, 0.2, 1) で (開くのも閉じるのも同じ)。
+ *  参照: VRCT の VR キーボード設定の「下へ広がる選択欄」(vr/KeyboardSettings.jsx:173-185) = VrKeyboardWindow.module.scss の --motion_base: 220ms / --ease_move の grid-template-rows (開閉とも)。
+ *  開いている最中にもう一度押したら、その場の高さから逆向きに動き直す (飛ばない)。prefers-reduced-motion のときは動かさず、開くのも閉じるのも即座。
  *  中身 (panel) は開いている間と閉じる動きの間だけ DOM にある。閉じる動きの間は inert (操作・Tab の対象にしない)。 */
-const PANEL_MS = 300;
+const PANEL_MS = 220;
+const PANEL_EASE = "cubic-bezier(0.3, 0.7, 0.2, 1)";
+const SHUT = { height: "0px", paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px", overflow: "hidden" };
+/** 今の高さ・上下の余白・上の線 (動かしている最中ならその途中の値)。動く間だけ overflow: hidden */
+const snap = (el) => {
+    const cs = getComputedStyle(el);
+    return { height: `${el.getBoundingClientRect().height}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, borderTopWidth: cs.borderTopWidth, overflow: "hidden" };
+};
 const usePanelMotion = (expanded) => {
     const [mounted, setMounted] = useState(expanded);
     const [closing, setClosing] = useState(false);
     const ref = useRef(null);
-    const run = useRef(null); // 動いている最中のアニメーション { a, target }
+    const run = useRef(null); // 動いている最中のアニメーション { a, target, open (開いたときの値) }
     if (expanded && !mounted) setMounted(true);
+    const go = (el, from, to, ms, target, open) => {
+        const a = el.animate([from, to], { duration: ms, easing: PANEL_EASE, fill: "both" });
+        const st = { a, target, open };
+        run.current = st;
+        a.onfinish = () => { // fill: "both" で終わりの形を保っているので、開き終えたら外して元の (中身に合わせて伸び縮みする) 高さへ、閉じ終えたら外す
+            if (run.current !== st) return;
+            run.current = null;
+            if (target === "open") a.cancel();
+            else { setMounted(false); setClosing(false); }
+        };
+    };
     useLayoutEffect(() => {
         const el = ref.current;
         if (!el) return;
@@ -179,28 +198,24 @@ const usePanelMotion = (expanded) => {
         }
         setClosing(!expanded);
         const cur = run.current;
-        if (cur) { // 動いている最中にもう一度押された: その場から逆向きに
-            if (cur.target !== target) { cur.a.reverse(); cur.target = target; }
+        if (cur) { // 動いている最中にもう一度押された: その場の高さから、逆向きの残りの距離ぶんだけ動き直す (reverse() は開始直後に反対の端へ飛ぶので使わない)
+            if (cur.target === target) return;
+            const from = snap(el);
+            const to = target === "open" ? cur.open : SHUT;
+            const ratio = Math.abs(parseFloat(from.height) - parseFloat(to.height)) / Math.max(1, parseFloat(cur.open.height));
+            cur.a.onfinish = null;
+            cur.a.cancel();
+            go(el, from, to, Math.max(40, PANEL_MS * ratio), target, cur.open);
             return;
         }
-        const a = collapse(el, expanded ? -1 : 1);
-        const st = { a, target };
-        run.current = st;
-        a.onfinish = () => { // fill: "both" で終わりの形を保っているので、開き終えたら外して元の (中身に合わせて伸び縮みする) 高さへ、閉じ終えたら外す
-            run.current = null;
-            if (st.target === "open") a.cancel();
-            else { setMounted(false); setClosing(false); }
-        };
+        const open = snap(el);
+        go(el, expanded ? SHUT : open, expanded ? open : SHUT, PANEL_MS, target, open);
     }, [expanded, mounted]);
+    useEffect(() => () => { // カードが消えるとき (ルートの削除・画面を離れる): 動きと完了処理を外す
+        const cur = run.current;
+        if (cur) { cur.a.onfinish = null; cur.a.cancel(); run.current = null; }
+    }, []);
     return { mounted, closing, ref };
-};
-
-/** 高さ・上下の余白・上の線を 0 ↔ 今の値で動かす (動く間だけ overflow: hidden)。dir -1 = 開く (0 → 今)、1 = 閉じる (今 → 0)。 */
-const collapse = (el, dir) => {
-    const cs = getComputedStyle(el);
-    const open = { height: `${el.offsetHeight}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, borderTopWidth: cs.borderTopWidth, overflow: "hidden" };
-    const shut = { height: "0px", paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px", overflow: "hidden" };
-    return el.animate(dir < 0 ? [shut, open] : [open, shut], { duration: PANEL_MS, easing: "ease", fill: "both" });
 };
 
 /** 既定は1行のサマリ (名前・種別・声・出力先・オン/オフ)。押すと展開して編集する */
