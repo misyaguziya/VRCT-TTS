@@ -6,9 +6,9 @@
  *  - ↑↓←→・PageUp/Down・Home・End・文字入力 (先頭一致): 一覧を開かずに値が変わる (change 1 回)。IME の変換中は触らない
  *  - Shift / Ctrl / Meta 付きの移動、Alt+←→ など: 何もしない (一覧も開かない)。Alt+↑↓ だけ標準 (一覧を開く)
  * 開いた一覧 (焦点は項目にある。矢印などで動かした項目は「仮の選択」で、閉じるときに確定する):
- *  - 一覧から焦点が出るとき (Esc・Tab・外を押す・Alt+↑↓): 動かした項目を確定する。マウスを載せただけの項目は確定しない (載せても焦点は動かない)
- *  - Tab / Shift+Tab: 確定して閉じ、焦点は選択欄に残す (Chromium の従来の一覧は Tab を Enter と同じに消費する)
- *  - Alt+↑↓: 確定して一覧を閉じる
+ *  - Esc・Tab / Shift+Tab・Alt+↑↓ (キーで閉じる経路だけ): 動かした項目を確定する。マウスで選んだとき (クリック・押したままドラッグして離す) はブラウザーが確定するので、ここからは何も送らない。
+ *    一覧の外を押して閉じたときは確定しない (従来は確定していた。残りの差)
+ *    Tab / Shift+Tab は確定して閉じ、焦点は選択欄に残す (従来の一覧は Tab を Enter と同じに消費する)。Alt+↑↓ は確定して一覧を閉じる
  *  - Shift / Ctrl / Meta 付きの ↑↓・Home・End・PageUp/Down: 付かないときと同じに動かす (従来の一覧は修飾キーを見ない)
  *  - Space: 文字検索の途中でなければ何もしない (従来の一覧は Space で閉じない。base-select は選んで閉じてしまう)
  */
@@ -80,8 +80,8 @@ const onKeyDown = (e) => {
     if (t instanceof HTMLOptionElement) { // 開いた一覧の中
         const select = t.closest("select");
         if (!select?.matches(":open")) return;
-        if (e.key === "Tab" && plainMod) {
-            if (!t.matches(":disabled")) choose(select, t.index); // 閉じるのと焦点が選択欄に戻るのは標準の動き
+        if ((e.key === "Tab" || e.key === "Escape") && plainMod) {
+            if (!t.matches(":disabled")) choose(select, t.index); // 閉じるのと焦点が選択欄に戻るのは標準の動き (Esc は矢印で動かした項目だけが対象: 動かしていなければ今の値のまま)
         } else if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) { // 従来の一覧は他の修飾キーが付いていても閉じる
             e.preventDefault();
             if (!t.matches(":disabled")) choose(select, t.index);
@@ -115,18 +115,10 @@ const onKeyDown = (e) => {
     choose(t, to);
 };
 
-/** 一覧から焦点が出るとき (Esc・外を押す・Tab ほか)、矢印や文字検索で動かした項目を確定する。項目から項目への移動 (矢印) は対象外。ポインターを載せただけでは焦点は動かないので確定しない */
-const onFocusOut = (e) => {
-    const o = e.target;
-    const select = o instanceof HTMLOptionElement ? o.closest("select") : null;
-    const next = e.relatedTarget;
-    if (select && next instanceof HTMLOptionElement && next.closest("select") === select) return; // 項目から項目への移動
-    typed = ""; typedFor = null; // 欄を離れたら文字検索を捨てる
-    if (select && !o.matches(":disabled")) choose(select, o.index);
-};
-
 export const installSelectKeys = () => {
     if (!CSS.supports("appearance", "base-select")) return;
     document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("focusout", onFocusOut);
+    document.addEventListener("focusout", (e) => { // 欄を離れたら文字検索を捨てる (項目から項目への移動は離れたとは数えない)
+        if (!(e.target instanceof HTMLOptionElement)) { typed = ""; typedFor = null; }
+    });
 };
