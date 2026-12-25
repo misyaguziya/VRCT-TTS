@@ -339,9 +339,7 @@ select.field:open {
         min-width: anchor-size(width);
         max-width: 90vw;
         max-height: 20rem;
-        @supports (max-height: min(20rem, stretch)) {
-            max-height: min(20rem, stretch); /* UA の max-block-size: stretch (配置先の空き高まで) を 20rem で上書きしてしまうので、小さいほうを上限にする。上下とも 20rem 無いときに端が切れない */
-        }
+        /* 上下とも 20rem 無いほど低い窓だと端が切れ得るが、最小の窓 (高さ 500px) では選択欄の上下どちらかに必ず 20rem 以上ある。min(20rem, stretch) は WebView2/Chrome 159 では無効な値で効かない (確認済み) */
         margin: 0.4rem 0;
         padding: 0;
         background: var(--dark_900_color);
