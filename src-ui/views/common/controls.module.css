@@ -309,6 +309,90 @@ select.field {
     background-size: 2rem;
 }
 
+/* 開いている間は ▼ を ▲ にする (VRCT の DropdownMenu は開くと矢印を 180° 回す: _DropdownMenu.module.scss:114-118。transition は付けていないので、ここも即座に切り替える)。
+   :open は Chrome / WebView2 133 以降。未対応なら規則ごと無視されて ▼ のまま (動作は変わらない) */
+select.field:open {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23c7c8cc'%3E%3Cpath d='M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z'/%3E%3C/svg%3E");
+}
+
+/* 開くときの動き: 一覧を上から開く。VRCT の DropdownMenu の一覧は display を切り替えるだけで動きがない (_DropdownMenu.module.scss:43-61) ので、
+   同じ「小さなポップアップが出る」部品の Slider の値ラベルの動き (_components/slider/Slider.module.scss:123 = transform 150ms ease, opacity 100ms ease、
+   小さい状態から出る: 同 :135) の時間と曲線を借りる。形は scale ではなく clip-path (上から現れる): scale だと一覧の中の位置が潰れて、開いたときに選択中の項目まで自動で
+   スクロールする処理が効かなくなる (確認済み)。閉じるときは VRCT どおり即座に消す (transition は開いている側だけに付ける)。
+   appearance: base-select (Chrome / WebView2 135 以降) のときだけ: 一覧の見た目を VRCT の一覧 (同 :70-104) に合わせて自前で描く。未対応なら従来のネイティブ一覧のまま */
+@supports (appearance: base-select) {
+    select.field,
+    select.field::picker(select) {
+        appearance: base-select;
+    }
+    select.field::picker-icon {
+        display: none; /* 矢印は上の background-image で描く (位置・大きさを今のまま) */
+    }
+    select.field > button {
+        /* 選択中の文字: 切れるときは今までどおり省略記号 */
+        all: unset;
+        display: block;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        cursor: inherit;
+    }
+    select.field::picker(select) {
+        box-sizing: border-box;
+        min-width: anchor-size(width);
+        max-width: 90vw;
+        max-height: 20rem;
+        margin: 0.4rem 0;
+        padding: 0;
+        background: var(--dark_900_color);
+        border: 0.1rem solid var(--dark_600_color);
+        border-radius: 0.4rem;
+        color: var(--dark_basic_text_color);
+        font-size: 1.4rem;
+        overflow-y: auto;
+        opacity: 0;
+        clip-path: inset(0 0 100% 0);
+    }
+    select.field:open::picker(select) {
+        opacity: 1;
+        clip-path: inset(0);
+        transition: clip-path 150ms ease, opacity 100ms ease, display 150ms allow-discrete, overlay 150ms allow-discrete;
+        @starting-style {
+            opacity: 0;
+            clip-path: inset(0 0 100% 0);
+        }
+    }
+    select.field option {
+        padding: 1.2rem;
+        background: var(--dark_875_color);
+        cursor: pointer;
+        &::checkmark {
+            display: none;
+        }
+        outline: none; /* 焦点の枠ではなく、ホバーと同じ背景で示す (キーボードで動かした位置も分かる) */
+        &:hover:not(:disabled),
+        &:focus-visible {
+            background: var(--dark_800_color);
+        }
+        &:checked {
+            background: var(--dark_900_color);
+            color: var(--primary_200_color);
+            font-weight: bold;
+            &:hover,
+            &:focus-visible {
+                background: var(--dark_750_color);
+            }
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        select.field:open::picker(select) {
+            transition: none;
+        }
+    }
+}
+
 /* ---- 入力欄 (Entry) ---- */
 .input {
     flex: 1 1 14rem;
