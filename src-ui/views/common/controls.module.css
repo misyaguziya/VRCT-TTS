@@ -328,16 +328,11 @@ select.field:open {
     select.field::picker-icon {
         display: none; /* 矢印は上の background-image で描く (位置・大きさを今のまま) */
     }
-    select.field > button {
-        /* 選択中の文字: 切れるときは今までどおり省略記号 */
-        all: unset;
-        display: block;
-        flex: 1 1 auto;
-        min-width: 0;
-        overflow: hidden;
+    select.field {
+        /* 選択中の文字は 1 行のまま (長いときは今までどおり右が切れる)。何も指定しないと base-select は折り返して選択欄が高くなる */
         white-space: nowrap;
-        text-overflow: ellipsis;
-        cursor: inherit;
+        overflow: clip;
+        overflow-clip-margin: content-box; /* 右の矢印の場所 (padding-right) に文字をはみ出させない */
     }
     select.field::picker(select) {
         box-sizing: border-box;
@@ -365,6 +360,8 @@ select.field:open {
         }
     }
     select.field option {
+        white-space: normal; /* 一覧の中の長い名前は折り返す (VRCT の一覧と同じ: _DropdownMenu.module.scss:33-37) */
+        overflow-wrap: anywhere;
         padding: 1.2rem;
         background: var(--dark_875_color);
         cursor: pointer;
