@@ -317,7 +317,7 @@ select.field:open {
 
 /* 開くときの動き: 一覧を上から開く。VRCT の DropdownMenu の一覧は display を切り替えるだけで動きがない (_DropdownMenu.module.scss:43-61) ので、
    同じ「小さなポップアップが出る」部品の Slider の値ラベルの動き (_components/slider/Slider.module.scss:123 = transform 150ms ease, opacity 100ms ease、
-   小さい状態から出る: 同 :135) の時間と曲線を借りる。形は scale ではなく clip-path (上から現れる): scale だと一覧の中の位置が潰れて、開いたときに選択中の項目まで自動で
+   小さい状態から出る: 同 :134) の時間と曲線を借りる。形は scale ではなく clip-path (上から現れる): scale だと一覧の中の位置が潰れて、開いたときに選択中の項目まで自動で
    スクロールする処理が効かなくなる (確認済み)。閉じるときは VRCT どおり即座に消す (transition は開いている側だけに付ける)。
    appearance: base-select (Chrome / WebView2 135 以降) のときだけ: 一覧の見た目を VRCT の一覧 (同 :70-104) に合わせて自前で描く。未対応なら従来のネイティブ一覧のまま */
 @supports (appearance: base-select) {
