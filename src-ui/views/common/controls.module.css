@@ -309,6 +309,85 @@ select.field {
     background-size: 2rem;
 }
 
+/* 開いている間は ▼ を ▲ にする (VRCT の DropdownMenu は開くと矢印を 180° 回す: _DropdownMenu.module.scss:114-118。transition は付けていないので、ここも即座に切り替える)。
+   :open は Chrome / WebView2 133 以降。未対応なら規則ごと無視されて ▼ のまま (動作は変わらない) */
+select.field:open {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23c7c8cc'%3E%3Cpath d='M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z'/%3E%3C/svg%3E");
+}
+
+/* 開くときの動き: 一覧を上から開く。デスクトップ版 VRCT の DropdownMenu の一覧は display を切り替えるだけで動きがない (_DropdownMenu.module.scss:43-61) ので、一覧は開くときだけ動かす。
+   時間と曲線は、VRCT の「下へ広がる選択欄」(vr/KeyboardSettings.jsx:173-185、VrKeyboardWindow.module.scss:36,38 の --motion_base: 220ms / --ease_move: cubic-bezier(0.3, 0.7, 0.2, 1)、
+   開閉とも :708-712) に合わせる (メイン画面のルートの開閉も同じ値: Main.jsx)。形は scale ではなく clip-path (上から現れる): scale だと一覧の中の位置が潰れて、
+   開いたときに選択中の項目まで自動でスクロールする処理が効かなくなる (確認済み)。閉じるときは即座に消す (transition は開いている側だけに付ける)。
+   appearance: base-select (Chrome / WebView2 135 以降) のときだけ: 一覧の見た目を VRCT の一覧 (_DropdownMenu.module.scss:70-104) に合わせて自前で描く。未対応なら従来のネイティブ一覧のまま */
+@supports (appearance: base-select) {
+    select.field,
+    select.field::picker(select) {
+        appearance: base-select;
+    }
+    select.field::picker-icon {
+        display: none; /* 矢印は上の background-image で描く (位置・大きさを今のまま) */
+    }
+    select.field {
+        /* 選択中の文字は 1 行のまま (長いときは今までどおり右が切れる)。何も指定しないと base-select は折り返して選択欄が高くなる */
+        white-space: nowrap;
+        overflow: clip;
+        overflow-clip-margin: content-box; /* 右の矢印の場所 (padding-right) に文字をはみ出させない */
+    }
+    select.field::picker(select) {
+        box-sizing: border-box;
+        min-width: anchor-size(width);
+        max-width: 90vw;
+        max-height: 20rem;
+        /* 上下とも 20rem 無いほど低い窓だと端が切れ得るが、最小の窓 (高さ 500px) では選択欄の上下どちらかに必ず 20rem 以上ある。min(20rem, stretch) は WebView2/Chrome 159 では無効な値で効かない (確認済み) */
+        margin: 0.4rem 0;
+        padding: 0;
+        background: var(--dark_900_color);
+        border: 0.1rem solid var(--dark_600_color);
+        border-radius: 0.4rem;
+        color: var(--dark_basic_text_color);
+        font-size: 1.4rem;
+        overflow-y: auto;
+        clip-path: inset(0 0 100% 0);
+    }
+    select.field:open::picker(select) {
+        clip-path: inset(0);
+        transition: clip-path 220ms cubic-bezier(0.3, 0.7, 0.2, 1), display 220ms allow-discrete, overlay 220ms allow-discrete;
+        @starting-style {
+            clip-path: inset(0 0 100% 0);
+        }
+    }
+    select.field option {
+        white-space: normal; /* 一覧の中の長い名前は折り返す (VRCT の一覧と同じ: _DropdownMenu.module.scss:33-37) */
+        overflow-wrap: anywhere;
+        padding: 1.2rem;
+        background: var(--dark_875_color);
+        cursor: pointer;
+        &::checkmark {
+            display: none;
+        }
+        outline: none; /* 焦点の枠ではなく、ホバーと同じ背景で示す (キーボードで動かした位置も分かる) */
+        &:hover:not(:disabled),
+        &:focus-visible {
+            background: var(--dark_800_color);
+        }
+        &:checked {
+            background: var(--dark_900_color);
+            color: var(--primary_200_color);
+            font-weight: bold;
+            &:hover,
+            &:focus-visible {
+                background: var(--dark_750_color);
+            }
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        select.field:open::picker(select) {
+            transition: none;
+        }
+    }
+}
+
 /* ---- 入力欄 (Entry) ---- */
 .input {
     flex: 1 1 14rem;

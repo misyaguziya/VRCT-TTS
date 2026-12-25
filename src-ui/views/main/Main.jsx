@@ -128,11 +128,16 @@ const ScrollHint = ({ className, scrollClassName, children }) => {
             const above = el.scrollTop > 2;
             setMore(below && above ? "both" : below ? "below" : above ? "above" : "");
         };
-        update();
-        el.addEventListener("scroll", update, { passive: true });
         const ro = new ResizeObserver(update);
-        ro.observe(el);
-        const mo = new MutationObserver(update);
+        const watch = () => { // 窓の大きさに加え、中身 (ルートの行) の高さの変化も見る: 設定を開閉している間の高さの変化でも印が追従するように
+            ro.disconnect();
+            ro.observe(el);
+            for (const child of el.children) ro.observe(child);
+        };
+        update();
+        watch();
+        el.addEventListener("scroll", update, { passive: true });
+        const mo = new MutationObserver(() => { watch(); update(); });
         mo.observe(el, { childList: true, subtree: true });
         return () => {
             el.removeEventListener("scroll", update);
@@ -151,6 +156,68 @@ const ScrollHint = ({ className, scrollClassName, children }) => {
 
 const describe = (route, T) => T.route_desc(route.types.map((t) => T.msg_types[t] ?? t).join(T.msg_type_sep), route.types.join(", "));
 
+/** 設定を開く・閉じるときの動き: 高さを 0 ↔ 中身の高さへ 220ms / cubic-bezier(0.3, 0.7, 0.2, 1) で (開くのも閉じるのも同じ)。
+ *  参照: VRCT の VR キーボード設定の「下へ広がる選択欄」(vr/KeyboardSettings.jsx:173-185) = VrKeyboardWindow.module.scss の --motion_base: 220ms / --ease_move の grid-template-rows (開閉とも)。
+ *  開いている最中にもう一度押したら、その場の高さから逆向きに動き直す (飛ばない)。prefers-reduced-motion のときは動かさず、開くのも閉じるのも即座。
+ *  中身 (panel) は開いている間と閉じる動きの間だけ DOM にある。閉じる動きの間は inert (操作・Tab の対象にしない)。 */
+const PANEL_MS = 220;
+const PANEL_EASE = "cubic-bezier(0.3, 0.7, 0.2, 1)";
+const SHUT = { height: "0px", paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px", overflow: "hidden" };
+/** 今の高さ・上下の余白・上の線 (動かしている最中ならその途中の値)。動く間だけ overflow: hidden */
+const snap = (el) => {
+    const cs = getComputedStyle(el);
+    return { height: `${el.getBoundingClientRect().height}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, borderTopWidth: cs.borderTopWidth, overflow: "hidden" };
+};
+const usePanelMotion = (expanded) => {
+    const [mounted, setMounted] = useState(expanded);
+    const [closing, setClosing] = useState(false);
+    const ref = useRef(null);
+    const run = useRef(null); // 動いている最中のアニメーション { a, target, open (開いたときの値) }
+    if (expanded && !mounted) setMounted(true);
+    const go = (el, from, to, ms, target, open) => {
+        const a = el.animate([from, to], { duration: ms, easing: PANEL_EASE, fill: "both" });
+        const st = { a, target, open };
+        run.current = st;
+        a.onfinish = () => { // fill: "both" で終わりの形を保っているので、開き終えたら外して元の (中身に合わせて伸び縮みする) 高さへ、閉じ終えたら外す
+            if (run.current !== st) return;
+            run.current = null;
+            if (target === "open") a.cancel();
+            else { setMounted(false); setClosing(false); }
+        };
+    };
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const target = expanded ? "open" : "shut";
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof el.animate !== "function") {
+            run.current?.a.cancel();
+            run.current = null;
+            setClosing(false);
+            if (!expanded) setMounted(false);
+            return;
+        }
+        setClosing(!expanded);
+        const cur = run.current;
+        if (cur) { // 動いている最中にもう一度押された: その場の高さから、逆向きの残りの距離ぶんだけ動き直す (reverse() は開始直後に反対の端へ飛ぶので使わない)
+            if (cur.target === target) return;
+            const from = snap(el);
+            const to = target === "open" ? cur.open : SHUT;
+            const ratio = Math.abs(parseFloat(from.height) - parseFloat(to.height)) / Math.max(1, parseFloat(cur.open.height));
+            cur.a.onfinish = null;
+            cur.a.cancel();
+            go(el, from, to, Math.max(40, PANEL_MS * ratio), target, cur.open);
+            return;
+        }
+        const open = snap(el);
+        go(el, expanded ? SHUT : open, expanded ? open : SHUT, PANEL_MS, target, open);
+    }, [expanded, mounted]);
+    useEffect(() => () => { // カードが消えるとき (ルートの削除・画面を離れる): 動きと完了処理を外す
+        const cur = run.current;
+        if (cur) { cur.a.onfinish = null; cur.a.cancel(); run.current = null; }
+    }, []);
+    return { mounted, closing, ref };
+};
+
 /** 既定は1行のサマリ (名前・種別・声・出力先・オン/オフ)。押すと展開して編集する */
 const RouteCard = ({ route, devices, expanded, onToggle }) => {
     const T = useT();
@@ -160,6 +227,7 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
     const name = routeName(route, T);
     const voice = useVoiceLabel(route, models);
     const panelId = useId();
+    const motion = usePanelMotion(expanded);
     const hint = useVoiceHint(route, models);
     const main = route.outputs[0];
     const output = main ? devices.find((d) => d.id === main)?.name ?? main : T.route_output_default;
@@ -189,8 +257,8 @@ const RouteCard = ({ route, devices, expanded, onToggle }) => {
                     <span className={s.state} aria-hidden="true">{route.enabled ? T.route_on : T.route_off}</span>
                 </label>
             </div>
-            {expanded && (
-                <div id={panelId} className={s.panel}>
+            {motion.mounted && (
+                <div id={panelId} ref={motion.ref} className={s.panel} inert={motion.closing ? "" : undefined}>
                     <div className={c.head}>
                         <span className={c.muted}>{describe(route, T)}</span>
                         {!BUILTIN_ROUTES.includes(route.id) && (
